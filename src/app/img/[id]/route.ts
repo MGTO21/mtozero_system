@@ -17,8 +17,6 @@ export const revalidate = 300;
 // Skia is a native module: Node runtime only.
 export const runtime = 'nodejs';
 
-/** Widths a tile may ask for with ?w= (see productSrcSet). */
-const WIDTHS = [640];
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   // Gallery pictures ({productId}_g{photoId}) and sharp copies ({productId}_hd)
@@ -33,21 +31,19 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 
   const url = new URL(req.url);
   const download = url.searchParams.get('dl') === '1';
-  // Only a few widths, so the CDN keeps a handful of copies per picture.
-  const width = Number(url.searchParams.get('w'));
-  const maxWidth = WIDTHS.includes(width) ? width : undefined;
-  // WebP is about a third lighter; a saved picture stays JPEG so every phone and WhatsApp opens it.
-  const webp = !download && (req.headers.get('accept') ?? '').includes('image/webp');
-
   const original = Buffer.from(match[2]!, 'base64');
   let body: Buffer = original;
   let type = match[1]!;
-  try {
-    body = await watermark(original, { maxWidth, format: webp ? 'webp' : 'jpeg' });
-    type = webp ? 'image/webp' : 'image/jpeg';
-  } catch (err) {
-    // A picture without the mark beats a broken picture.
-    console.error('watermark failed', params.id, err);
+  // CPU budget: the shop's mark is stamped (Skia decode + resize + encode) only on
+  // a saved/shared copy (?dl=1). Normal display serves the stored thumbnail as-is.
+  if (download) {
+    try {
+      body = await watermark(original, { format: 'jpeg' });
+      type = 'image/jpeg';
+    } catch (err) {
+      // A picture without the mark beats a broken picture.
+      console.error('watermark failed', params.id, err);
+    }
   }
 
   // The URL carries the picture's hash (?v=), so a changed picture gets a new
@@ -59,7 +55,6 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     'Cache-Control': versioned
       ? 'public, max-age=2592000, s-maxage=31536000, immutable'
       : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400',
-    Vary: 'Accept',
   };
   if (download) headers['Content-Disposition'] = `attachment; filename="mtozero-${params.id.split('_')[0]}.jpg"`;
   return new Response(new Uint8Array(body), { headers });

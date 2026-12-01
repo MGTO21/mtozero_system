@@ -15,7 +15,7 @@ const PROJECT = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? '';
 const BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 /** Seconds a rendered store page may be served before it is refreshed. */
-export const STORE_REVALIDATE = 60;
+export const STORE_REVALIDATE = 600;
 
 type RestValue = {
   stringValue?: string;
