@@ -20,39 +20,17 @@ export async function GET(req: Request) {
       const reservation = docs.get(reservationPath)?.data, order = docs.get(orderPath)?.data;
       if (!reservation || reservation.status !== 'active') return { result: 'noop' as const, writes: [] };
       const delivered = order?.status === 'delivered';
-      let invalidDeliveredStock = false;
       const writes = inventoryPaths.flatMap((path) => {
         const current = docs.get(path)?.data;
-        if (!current) { if (delivered) invalidDeliveredStock = true; return []; }
-        const productId = path.slice(`inventory/${branchId}__`.length);
+        if (!current) return [];
+        const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
-        const sizes = (Array.isArray(current.sizes) ? current.sizes : []).map((raw) => {
-          if (!raw || typeof raw !== 'object') return raw;
-          const size = raw as Record<string, unknown>;
-          const matching = lines.filter((line) => line.productId === productId && line.size === size.size);
-          if (!matching.length) return raw;
-          let qty = Math.max(0, Math.floor(Number(size.qty ?? 0)));
-          let lots = Array.isArray(size.lots) ? size.lots.map((lot) => ({ ...(lot as Record<string, unknown>) })) : [];
-          for (const line of matching) {
-            reservedBySize[line.size] = Math.max(0, Number(reservedBySize[line.size] ?? 0) - line.qty);
-            if (delivered) {
-              if (qty < line.qty || lots.reduce((sum, lot) => sum + Math.max(0, Number(lot.qty ?? 0)), 0) < line.qty) { invalidDeliveredStock = true; continue; }
-              let remaining = line.qty;
-              lots = lots.map((lot) => {
-                const available = Math.max(0, Math.floor(Number(lot.qty ?? 0)));
-                const take = Math.min(available, remaining);
-                remaining -= take;
-                return { ...lot, qty: available - take };
-              }).filter((lot) => Number(lot.qty) > 0);
-              qty -= line.qty;
-            }
-          }
-          if (reservedBySize[String(size.size)] === 0) delete reservedBySize[String(size.size)];
-          return { ...size, qty, lots };
-        });
-        return [{ path, data: { ...current, sizes, reservedBySize, updatedAt: new Date() } }];
+        for (const line of lines.filter((item) => item.productId === productId)) {
+          reservedBySize[line.size] = Math.max(0, Number(reservedBySize[line.size] ?? 0) - line.qty);
+          if (reservedBySize[line.size] === 0) delete reservedBySize[line.size];
+        }
+        return [{ path, data: { ...current, reservedBySize, updatedAt: new Date() } }];
       });
-      if (invalidDeliveredStock) return { result: 'review' as const, writes: [] };
       writes.push({ path: reservationPath, data: { ...reservation, status: delivered ? 'consumed' : 'expired', updatedAt: new Date() } });
       if (order) writes.push({ path: orderPath, data: { ...order, reservationStatus: delivered ? 'consumed' : 'expired', updatedAt: new Date() } });
       return { result: delivered ? 'consumed' as const : 'released' as const, writes };
