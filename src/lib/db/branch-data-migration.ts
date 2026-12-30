@@ -197,12 +197,17 @@ export async function previewBranchDataMigration(
         }
         const row = sizeRow as Record<string, unknown>;
         if (Array.isArray(row.lots)) {
+          let invalidLotQuantity = false;
           const lotQty = row.lots.reduce((sum, lot) => {
-            if (!lot || typeof lot !== 'object') return sum;
+            if (!lot || typeof lot !== 'object') {
+              invalidLotQuantity = true;
+              return sum;
+            }
             const qty = Number((lot as Record<string, unknown>).qty);
+            if (!Number.isInteger(qty) || qty <= 0) invalidLotQuantity = true;
             return sum + (Number.isFinite(qty) ? qty : 0);
           }, 0);
-          if (!Number.isInteger(Number(row.qty)) || Number(row.qty) !== lotQty) {
+          if (invalidLotQuantity || !Number.isInteger(Number(row.qty)) || Number(row.qty) !== lotQty) {
             inventoryLotQuantityMismatches++;
           }
         }
