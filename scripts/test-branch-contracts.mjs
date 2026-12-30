@@ -302,3 +302,10 @@ test('REST reservation transactions use field masks and do not rewrite unrelated
   const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
   assert.match(cleanup, /updateMask: \['status', 'updatedAt'\]/);
 });
+
+
+test('expiry worker defers delivered orders until the sale transaction consumes their hold', () => {
+  const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
+  assert.match(cleanup, /order\?\.status === 'delivered'[\s\S]*result: 'deferred'/);
+  assert.match(cleanup, /if \(outcome === 'deferred'\) deferred\+\+/);
+});
