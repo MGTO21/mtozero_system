@@ -203,7 +203,10 @@ service cloud.firestore {
     /* ---------- expenses ---------- */
     match /expenses/{expenseId} {
       allow read: if member();
-      allow create: if member() && request.resource.data.addedBy == request.auth.uid;
+      allow create: if member()
+        && request.resource.data.addedBy == request.auth.uid
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId);
       allow update: if isOwner();
       // Deleting an expense changes reported profit.
       allow delete: if isOwner();
