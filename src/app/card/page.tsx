@@ -39,7 +39,7 @@ function CustomerCardView() {
   const [state, setState] = useState<'idle' | 'loading' | 'found' | 'missing' | 'error'>('idle');
   const offers = usePublicPromos();
 
-  const lookup = useCallback(async (raw: string, selectedBranch: BranchId = branchId) => {
+  const lookup = useCallback(async (raw: string, selectedBranch: BranchId) => {
     const normalized = whatsappNumber(raw);
     if (!normalized || normalized.length < 12) {
       setState('missing');
@@ -62,7 +62,7 @@ function CustomerCardView() {
     } catch {
       setState('error');
     }
-  }, [branchId]);
+  }, []);
 
   // Invoice links carry the home branch. Returning visitors retain both phone and branch.
   useEffect(() => {
@@ -112,7 +112,11 @@ function CustomerCardView() {
           id="card-branch"
           className="field mb-2"
           value={branchId}
-          onChange={(event) => setBranchId(event.target.value as BranchId)}
+          onChange={(event) => {
+            setBranchId(event.target.value as BranchId);
+            setCard(null);
+            setState('idle');
+          }}
         >
           <option value="elobeid">الأبيض</option>
           <option value="omdurman">أم درمان</option>
