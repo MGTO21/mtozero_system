@@ -1,7 +1,8 @@
 'use client';
 
-import { collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, or, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, ConsumedLot, SizeStock, StockTransfer, StockTransferLine } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { branchInventoryId } from './branch-inventory';
@@ -27,6 +28,23 @@ function mapTransfer(id: string, raw: Record<string, unknown>): StockTransfer {
     createdAt: (raw.createdAt as StockTransfer['createdAt']) ?? null,
     updatedAt: (raw.updatedAt as StockTransfer['updatedAt']) ?? null,
   };
+}
+
+/** Transfers visible to one branch (incoming and outgoing), or all for the owner. */
+export function useStockTransfers(branchId: BranchId | null) {
+  return useLiveQuery<StockTransfer>(
+    () => branchId
+      ? query(
+          collection(db(), COL.stockTransfers),
+          or(
+            where('sourceBranchId', '==', branchId),
+            where('destinationBranchId', '==', branchId),
+          ),
+        )
+      : query(collection(db(), COL.stockTransfers)),
+    [branchId],
+    mapTransfer,
+  );
 }
 
 function requireActor(actor: TransferActor) {
