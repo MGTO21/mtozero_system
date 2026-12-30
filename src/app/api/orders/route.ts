@@ -1,5 +1,5 @@
 import { invoiceNumber } from '@/lib/db/sale-math';
-import { adminConfigured, createDocument, readDocument } from '@/lib/social/admin';
+import { adminConfigured, transactDocuments } from '@/lib/social/admin';
 import { cleanCustomer, deliveryFeeFor, isOrderId, OrderProblem, priceItems, type OrderRequest } from '@/lib/store/order-model';
 import { fetchCatalog, fetchStoreConfig } from '@/lib/store/server';
 
@@ -44,6 +44,7 @@ export async function POST(req: Request) {
   if (body.fulfilment !== 'delivery' && body.fulfilment !== 'pickup') {
     return json({ error: 'اختار طريقة استلام صحيحة.' }, 400);
   }
+  if (body.branchId !== 'elobeid' && body.branchId !== 'omdurman') return json({ error: 'اختار الفرع قبل تأكيد الطلب.' }, 400);
   if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 30) {
     return json({ error: 'عدد الأصناف في الطلب غير صحيح.' }, 400);
   }
@@ -53,39 +54,58 @@ export async function POST(req: Request) {
     const [config, catalog] = await Promise.all([fetchStoreConfig(), fetchCatalog(true)]);
     if (!config.acceptingOrders) throw new OrderProblem('الطلبات متوقفة مؤقتاً — تواصل معانا واتساب.');
     if (fulfilment === 'pickup' && !config.pickupEnabled) throw new OrderProblem('الاستلام من المحل متوقف هسع — اختار التوصيل.');
-
-    const items = priceItems(body.items ?? [], new Map(catalog.map((c) => [c.id, c])));
-    const customer = cleanCustomer(body.customer ?? {}, fulfilment);
-    const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
-    const deliveryFee = deliveryFeeFor(config, subtotal, fulfilment);
-    // Public checkout remains assigned to El Obeid until branch-specific catalog and pricing are live.
-    const order = {
-      branchId: 'elobeid',
-      number: invoiceNumber(body.id),
-      status: 'new',
-      items,
-      subtotal,
-      deliveryFee,
-      total: subtotal + deliveryFee,
-      promoCode: typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '',
-      fulfilment,
-      customer,
-    };
-
-    const result = await createDocument('orders', body.id, { ...order, createdAt: new Date() });
-    if (result === 'exists') {
-      // The idempotency key identifies the original order, not a new payload.
-      // Return the persisted snapshot so a retry cannot show different prices,
-      // customer details or branch assignment from the order actually saved.
-      const existing = await readDocument('orders', body.id);
-      if (!existing) throw new Error('Order create collision could not be read back');
-      return json({
-        id: body.id,
-        ...existing,
-        createdAtMs: typeof existing.createdAt === 'string' ? Date.parse(existing.createdAt) : Date.now(),
-      }, 200);
+    const branchId = body.branchId;
+    const grouped = new Map<string, number>();
+    for (const line of body.items) {
+      if (!line || typeof line.productId !== 'string' || typeof line.size !== 'string' || !Number.isSafeInteger(line.qty) || line.qty < 1 || line.qty > 20) throw new OrderProblem('بيانات صنف في السلة غير صحيحة.');
+      const key = JSON.stringify([line.productId.trim(), line.size.trim()]);
+      const qty = (grouped.get(key) ?? 0) + line.qty;
+      if (qty > 20) throw new OrderProblem('الكمية المطلوبة من نفس المقاس أكبر من الحد المسموح.');
+      grouped.set(key, qty);
     }
-    return json({ id: body.id, ...order, createdAtMs: Date.now() }, 201);
+    const lines = [...grouped.entries()].map(([key, qty]) => { const [productId, size] = JSON.parse(key) as [string, string]; return { productId, size, qty }; });
+    const catalogById = new Map(catalog.map((item) => [item.id, item]));
+    const inventoryPaths = [...new Set(lines.map((line) => `inventory/${branchId}__${line.productId}`))];
+    const productPaths = [...new Set(lines.map((line) => `branchProducts/${branchId}__${line.productId}`))];
+    const orderPath = `orders/${body.id}`, reservationPath = `websiteReservations/${body.id}`;
+    const customer = cleanCustomer(body.customer ?? {}, fulfilment);
+    const expiresAtMs = Date.now() + 30 * 60 * 1000;
+    const saved = await transactDocuments([orderPath, reservationPath, ...inventoryPaths, ...productPaths], (docs) => {
+      const existing = docs.get(orderPath)?.data;
+      if (existing) return { result: { existing }, writes: [] };
+      const priced = lines.map((line) => {
+        const product = catalogById.get(line.productId);
+        const commercial = docs.get(`branchProducts/${branchId}__${line.productId}`)?.data;
+        const inventory = docs.get(`inventory/${branchId}__${line.productId}`)?.data;
+        if (!product || !commercial || commercial.branchId !== branchId || commercial.isAvailable === false || !inventory || inventory.branchId !== branchId) throw new OrderProblem('المنتج غير متوفر في الفرع المختار حالياً.');
+        const size = (Array.isArray(inventory.sizes) ? inventory.sizes : []).find((row) => row && typeof row === 'object' && (row as Record<string, unknown>).size === line.size) as Record<string, unknown> | undefined;
+        const physical = Math.max(0, Math.floor(Number(size?.qty ?? 0)));
+        const reservedMap = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
+        const reserved = Math.max(0, Math.floor(Number(reservedMap[line.size] ?? 0)));
+        if (!size || physical - reserved < line.qty) throw new OrderProblem(`${product.name}: مقاس ${line.size} ما متوفر بالكمية المطلوبة في الفرع المختار.`);
+        const price = Number(commercial.sellPrice);
+        if (!Number.isFinite(price) || price < 0) throw new OrderProblem('سعر المنتج في الفرع غير مضبوط.');
+        return { ...line, name: product.name, price };
+      });
+      const subtotal = priced.reduce((sum, line) => sum + line.price * line.qty, 0);
+      const deliveryFee = deliveryFeeFor(config, subtotal, fulfilment);
+      const order = { branchId, number: invoiceNumber(body.id), status: 'new', items: priced, subtotal, deliveryFee, total: subtotal + deliveryFee,
+        promoCode: typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '', fulfilment, customer,
+        reservationExpiresAtMs: expiresAtMs, reservationStatus: 'active' };
+      const writes = inventoryPaths.map((path) => {
+        const current = docs.get(path)?.data ?? {};
+        const productId = path.slice(`inventory/${branchId}__`.length);
+        const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
+        for (const line of priced.filter((x) => x.productId === productId)) reservedBySize[line.size] = Number(reservedBySize[line.size] ?? 0) + line.qty;
+        return { path, data: { ...current, branchId, productId, reservedBySize, updatedAt: new Date() } };
+      });
+      writes.push({ path: orderPath, data: { ...order, createdAt: new Date() }, createOnly: true });
+      writes.push({ path: reservationPath, data: { orderId: body.id, branchId, status: 'active', expiresAtMs,
+        lines: priced.map(({ productId, size, qty }) => ({ productId, size, qty })), createdAt: new Date() }, createOnly: true });
+      return { result: { order }, writes };
+    });
+    if ('existing' in saved) return json({ id: body.id, ...saved.existing, createdAtMs: Date.now() }, 200);
+    return json({ id: body.id, ...saved.order, createdAtMs: Date.now() }, 201);
   } catch (err) {
     if (err instanceof OrderProblem) return json({ error: err.message }, 422);
     console.error('orders: failed to place', body.id, err);
