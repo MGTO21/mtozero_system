@@ -50,6 +50,7 @@ export default function BranchDataMigrationPage() {
       + preview.referralsMissingReferrer + preview.referralsMissingReferred
       + preview.referralsMissingBranchAttribution + preview.referralsBranchMismatch
       + preview.transfersInvalidBranchReferences + preview.transferEventsInvalidBranchReferences
+      + preview.missingCoreBranches.length
       + preview.inventoryIdentityMismatches + preview.inventoryMissingProducts
       + preview.inventoryLotQuantityMismatches + preview.branchProductIdentityMismatches
       + preview.branchProductsMissingProducts
@@ -138,6 +139,7 @@ export default function BranchDataMigrationPage() {
               <AuditRow label="إحالات ينقصها إسناد الفرعين" value={preview.referralsMissingBranchAttribution} />
               <AuditRow label="إسناد فرع الإحالة لا يطابق العميل" value={preview.referralsBranchMismatch} />
               <AuditRow label="تحويلات بفروع مصدر/وجهة غير صالحة" value={preview.transfersInvalidBranchReferences} />
+              <AuditRow label="فروع أساسية لا توجد وثائقها" value={preview.missingCoreBranches.length} />
               <AuditRow label="أحداث تحويل بفروع غير صالحة" value={preview.transferEventsInvalidBranchReferences} />
               <AuditRow label="وثائق مخزون بمفتاح أو فرع غير مطابق" value={preview.inventoryIdentityMismatches} />
               <AuditRow label="وثائق مخزون تشير إلى منتجات مفقودة" value={preview.inventoryMissingProducts} />
