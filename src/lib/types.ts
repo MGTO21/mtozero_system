@@ -41,6 +41,8 @@ export interface Branch {
   isActive: boolean;
   createdAt: Timestamp | null;
   createdBy: string;
+  /** Account authorized to approve incoming stock transfers for this branch. */
+  managerUid?: string | null;
 }
 export type PaymentStatus = 'paid' | 'debt' | 'partial';
 export type Channel = 'whatsapp' | 'facebook' | 'in_person' | 'website' | 'other';
