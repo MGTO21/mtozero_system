@@ -135,7 +135,7 @@ async function shiftProduct(
 /**
  * Corrects stock to match a physical count, one product per transaction so a
  * single failure cannot roll back an afternoon of counting. Safe to run again:
- * products already corrected by this count are skipped, and the count record
+ * product/branch inventory documents already corrected by this count are skipped, and the count record
  * is keyed by the same id.
  */
 export async function applyCount(
@@ -240,28 +240,12 @@ export async function applyAdjust(
   if (actor.branchId !== 'elobeid') {
     throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. شاشة تعديل المنتج لم تُربط بعد بمخزون الفرع.');
   }
-  if (actor.branchId === 'elobeid') {
-    await shiftProduct(
-      opId,
-      op.productId,
-      op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
-      actor.uid,
-    );
-  } else {
-    await adjustBranchInventory(
-      actor.branchId,
-      op.productId,
-      opId,
-      actor.uid,
-      op.lines.map((l) => ({
-        size: l.size,
-        delta: l.delta,
-        costPrice: op.costPrice,
-        remove: l.remove,
-      })),
-      'stock_adjust',
-    );
-  }
+  await shiftProduct(
+    opId,
+    op.productId,
+    op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
+    actor.uid,
+  );
   // Re-issue the deterministic best-effort audit write on replay; it is not
   // part of the stock transaction and does not guarantee durable audit repair.
   const summary = op.lines
