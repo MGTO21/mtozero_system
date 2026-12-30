@@ -5,6 +5,7 @@ import {
   doc,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -76,6 +77,33 @@ export function wasApplied(raw: Record<string, unknown>, opId: string): boolean 
 export function markApplied(raw: Record<string, unknown>, opId: string): string[] {
   const previous = Array.isArray(raw.appliedOps) ? (raw.appliedOps as string[]) : [];
   return [...previous.filter((id) => id !== opId), opId].slice(-APPLIED_LIMIT);
+}
+
+/** Atomically mutate one product and persist a permanent replay receipt. */
+export async function applyStockOperation(
+  opId: string,
+  productId: string,
+  operationType: 'shipment_receive' | 'stock_adjust' | 'stock_count',
+  actorUid: string,
+  mutate: (data: Record<string, unknown>) => Record<string, unknown>,
+): Promise<boolean> {
+  const receiptId = encodeURIComponent(productId) + '__' + encodeURIComponent(opId);
+  return runTransaction(db(), async (tx) => {
+    const receiptRef = doc(db(), COL.stockOperationReceipts, receiptId);
+    const productRef = doc(db(), COL.products, productId);
+    const receipt = await tx.get(receiptRef);
+    const product = await tx.get(productRef);
+    if (!product.exists()) throw new AppError('المنتج غير موجود.');
+    if (receipt.exists()) return false;
+    const data = product.data();
+    if (wasApplied(data, opId)) {
+      tx.set(receiptRef, { productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp() });
+      return false;
+    }
+    tx.update(productRef, { ...mutate(data), updatedAt: serverTimestamp() });
+    tx.set(receiptRef, { productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp() });
+    return true;
+  });
 }
 
 export function mapProduct(id: string, raw: Record<string, unknown>): Product {
