@@ -237,6 +237,9 @@ export async function applyAdjust(
   op: AdjustOp,
   actor: { uid: string; name: string; branchId: BranchId },
 ) {
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. شاشة تعديل المنتج لم تُربط بعد بمخزون الفرع.');
+  }
   if (actor.branchId === 'elobeid') {
     await shiftProduct(
       opId,
