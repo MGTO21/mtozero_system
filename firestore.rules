@@ -66,6 +66,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    /* ---------- branches ---------- */
+    match /branches/{branchId} {
+      // Branch metadata is visible to signed-in shop members. Only the owner
+      // may create, edit, activate or deactivate a branch.
+      allow read: if member();
+      allow create, update: if isOwner()
+        && request.resource.data.id == branchId
+        && request.resource.data.name is string
+        && request.resource.data.city is string
+        && request.resource.data.isActive is bool;
+      allow delete: if false;
+    }
+
     /* ---------- products ---------- */
     match /products/{productId} {
       allow read: if member();
