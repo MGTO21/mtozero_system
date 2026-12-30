@@ -47,7 +47,8 @@ service cloud.firestore {
     function isBranchManager(branchId) {
       return member()
         && exists(/databases/$(database)/documents/branches/$(branchId))
-        && get(/databases/$(database)/documents/branches/$(branchId)).data.managerUid == request.auth.uid;
+        && get(/databases/$(database)/documents/branches/$(branchId)).data.managerUid == request.auth.uid
+        && profile().branchId == branchId;
     }
 
     function canAccessTransfer(data) {
@@ -195,7 +196,26 @@ service cloud.firestore {
         && request.resource.data.transferId is string
         && request.resource.data.actorUid == request.auth.uid
         && existsAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId))
-        && canAccessTransfer(getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data);
+        && canAccessTransfer(getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data)
+        && request.resource.data.sourceBranchId == getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.sourceBranchId
+        && request.resource.data.destinationBranchId == getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.destinationBranchId
+        && (
+          (request.resource.data.action == 'requested'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.requestedBy == request.auth.uid)
+          ||
+          (request.resource.data.action == 'approved'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'approved'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.approvedBy == request.auth.uid)
+          ||
+          (request.resource.data.action == 'shipped'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'shipped'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.shippedBy == request.auth.uid)
+          ||
+          ((request.resource.data.action == 'received' || request.resource.data.action == 'partially_received')
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == request.resource.data.action
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.receivedBy == request.auth.uid)
+        );
       allow update, delete: if false;
     }
 
