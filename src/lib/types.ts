@@ -511,6 +511,8 @@ export interface SaleItem {
  */
 export interface Sale {
   id: string;
+  /** Branch where the transaction was recorded; legacy sales belong to El Obeid. */
+  branchId: BranchId;
   items: SaleItem[];
   /** Sum of line profits minus referral credit, kept denormalized for reports. */
   profit: number;
@@ -671,6 +673,8 @@ export interface ActivityEntry {
 /** Partial or full repayment against a sale recorded as debt. */
 export interface DebtPayment {
   id: string;
+  /** Branch that received the repayment; legacy records belong to El Obeid. */
+  branchId: BranchId;
   saleId: string;
   customerName: string;
   amount: number;
@@ -800,6 +804,8 @@ export const DEFAULT_SETTINGS: ShopSettings = {
 
 export interface SaleReturn {
   id: string;
+  /** Branch that processed the return; legacy records belong to El Obeid. */
+  branchId: BranchId;
   saleId: string;
   productId: string;
   productName: string;
