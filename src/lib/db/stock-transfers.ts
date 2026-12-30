@@ -1,0 +1,288 @@
+'use client';
+
+import { collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import type { BranchId, ConsumedLot, SizeStock, StockTransfer, StockTransferLine } from '@/lib/types';
+import { AppError, COL } from './collections';
+import { branchInventoryId } from './branch-inventory';
+import { consumeFifo, reconcileSize } from './sale-math';
+
+type TransferActor = { uid: string; name: string; role: string; branchId: BranchId | null };
+type RequestLine = { productId: string; productName: string; size: string; qty: number };
+
+function mapTransfer(id: string, raw: Record<string, unknown>): StockTransfer {
+  return {
+    id,
+    sourceBranchId: String(raw.sourceBranchId ?? '') as BranchId,
+    destinationBranchId: String(raw.destinationBranchId ?? '') as BranchId,
+    status: raw.status as StockTransfer['status'],
+    lines: Array.isArray(raw.lines) ? raw.lines as StockTransferLine[] : [],
+    requestedBy: String(raw.requestedBy ?? ''),
+    requestedByName: String(raw.requestedByName ?? ''),
+    approvedBy: (raw.approvedBy as string) ?? null,
+    approvedByName: (raw.approvedByName as string) ?? null,
+    shippedBy: (raw.shippedBy as string) ?? null,
+    receivedBy: (raw.receivedBy as string) ?? null,
+    note: (raw.note as string) || undefined,
+    createdAt: (raw.createdAt as StockTransfer['createdAt']) ?? null,
+    updatedAt: (raw.updatedAt as StockTransfer['updatedAt']) ?? null,
+  };
+}
+
+function requireActor(actor: TransferActor) {
+  if (!actor.uid) throw new AppError('تعذّر التحقق من حساب المستخدم.');
+}
+
+function requireBranch(actor: TransferActor, branchId: BranchId) {
+  if (actor.role !== 'owner' && actor.branchId !== branchId) {
+    throw new AppError('ما عندك صلاحية للعمل على مخزون الفرع المحدد.');
+  }
+}
+
+/** Creates a request only; source stock remains untouched until dispatch. */
+export async function requestStockTransfer(
+  input: { sourceBranchId: BranchId; destinationBranchId: BranchId; lines: RequestLine[]; note?: string },
+  actor: TransferActor,
+): Promise<string> {
+  requireActor(actor);
+  requireBranch(actor, input.sourceBranchId);
+  if (input.sourceBranchId === input.destinationBranchId) throw new AppError('اختر فرعاً مختلفاً للتحويل.');
+  if (input.lines.length === 0) throw new AppError('أضف صنفاً واحداً على الأقل للتحويل.');
+  const merged = new Map<string, RequestLine>();
+  for (const line of input.lines) {
+    const qty = Math.floor(line.qty);
+    if (!line.productId || !line.size.trim() || qty <= 0) throw new AppError('راجع الصنف والمقاس والكمية في طلب التحويل.');
+    const key = line.productId + '|' + line.size.trim();
+    const previous = merged.get(key);
+    merged.set(key, previous
+      ? { ...previous, qty: previous.qty + qty }
+      : { ...line, size: line.size.trim(), qty });
+  }
+  const lines: StockTransferLine[] = [...merged.values()].map((line) => ({
+    productId: line.productId,
+    productName: line.productName,
+    size: line.size,
+    requestedQty: line.qty,
+    approvedQty: 0,
+    shippedQty: 0,
+    receivedQty: 0,
+    lots: [],
+  }));
+  const transferRef = doc(collection(db(), COL.stockTransfers));
+  const eventRef = doc(db(), COL.stockTransferEvents, transferRef.id + '_requested');
+  await runTransaction(db(), async (tx) => {
+    tx.set(transferRef, {
+      sourceBranchId: input.sourceBranchId,
+      destinationBranchId: input.destinationBranchId,
+      status: 'pending',
+      lines,
+      requestedBy: actor.uid,
+      requestedByName: actor.name,
+      note: input.note?.trim() || null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(eventRef, {
+      transferId: transferRef.id,
+      sourceBranchId: input.sourceBranchId,
+      destinationBranchId: input.destinationBranchId,
+      action: 'requested',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      createdAt: serverTimestamp(),
+    });
+  });
+  return transferRef.id;
+}
+
+/** Approval is granted by the owner or the destination branch's designated manager. */
+export async function approveStockTransfer(transferId: string, actor: TransferActor): Promise<void> {
+  requireActor(actor);
+  const transferRef = doc(db(), COL.stockTransfers, transferId);
+  const eventRef = doc(db(), COL.stockTransferEvents, transferId + '_approved');
+  await runTransaction(db(), async (tx) => {
+    const transferSnap = await tx.get(transferRef);
+    if (!transferSnap.exists()) throw new AppError('طلب التحويل غير موجود.');
+    const transfer = mapTransfer(transferSnap.id, transferSnap.data());
+    if (transfer.status !== 'pending') throw new AppError('طلب التحويل لم يعد بانتظار الاعتماد.');
+    const branchSnap = await tx.get(doc(db(), COL.branches, transfer.destinationBranchId));
+    const managerUid = branchSnap.exists() ? String(branchSnap.data().managerUid ?? '') : '';
+    if (actor.role !== 'owner' && (!managerUid || managerUid !== actor.uid)) {
+      throw new AppError('اعتماد التحويل متاح للمالك أو مدير الفرع المستقبِل فقط.');
+    }
+    const approvedLines = transfer.lines.map((line) => ({ ...line, approvedQty: line.requestedQty }));
+    tx.update(transferRef, {
+      status: 'approved',
+      lines: approvedLines,
+      approvedBy: actor.uid,
+      approvedByName: actor.name,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(eventRef, {
+      transferId,
+      sourceBranchId: transfer.sourceBranchId,
+      destinationBranchId: transfer.destinationBranchId,
+      action: 'approved',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      createdAt: serverTimestamp(),
+    });
+  });
+}
+
+/** Deducts FIFO lots from the source and marks the transfer shipped atomically. */
+export async function shipStockTransfer(transferId: string, actor: TransferActor): Promise<void> {
+  requireActor(actor);
+  const transferRef = doc(db(), COL.stockTransfers, transferId);
+  const eventRef = doc(db(), COL.stockTransferEvents, transferId + '_shipped');
+  await runTransaction(db(), async (tx) => {
+    const transferSnap = await tx.get(transferRef);
+    if (!transferSnap.exists()) throw new AppError('طلب التحويل غير موجود.');
+    const transfer = mapTransfer(transferSnap.id, transferSnap.data());
+    requireBranch(actor, transfer.sourceBranchId);
+    if (transfer.status !== 'approved') throw new AppError('لا يمكن إرسال تحويل غير معتمد.');
+    const productIds = [...new Set(transfer.lines.map((line) => line.productId))];
+    const refs = productIds.map((id) => doc(db(), COL.inventory, branchInventoryId(transfer.sourceBranchId, id)));
+    const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+    const nextByProduct = new Map<string, SizeStock[]>();
+    const lines = transfer.lines.map((line) => {
+      const index = productIds.indexOf(line.productId);
+      const snap = snapshots[index]!;
+      if (!snap.exists()) throw new AppError('مخزون أحد المنتجات غير موجود في الفرع المرسل.');
+      const raw = snap.data();
+      const sizes = Array.isArray(raw.sizes) ? raw.sizes as SizeStock[] : [];
+      const sizeIndex = sizes.findIndex((row) => row.size === line.size);
+      if (sizeIndex < 0) throw new AppError('المقاس ' + line.size + ' غير موجود في مخزون ' + line.productName + '.');
+      const current = sizes[sizeIndex]!;
+      if (current.qty < line.approvedQty) {
+        throw new AppError('المتوفر من ' + line.productName + ' مقاس ' + line.size + ' هو ' + current.qty + ' فقط.');
+      }
+      const consumed = consumeFifo(current, line.approvedQty);
+      const updated = sizes.map((row, i) => i === sizeIndex ? reconcileSize({ ...row, lots: consumed.lots }) : row);
+      nextByProduct.set(line.productId, updated);
+      return { ...line, shippedQty: line.approvedQty, receivedQty: 0, lots: consumed.taken };
+    });
+    for (let i = 0; i < productIds.length; i++) {
+      const id = productIds[i]!;
+      const snap = snapshots[i]!;
+      tx.update(refs[i]!, { sizes: nextByProduct.get(id), updatedAt: serverTimestamp() });
+    }
+    tx.update(transferRef, { status: 'shipped', lines, shippedBy: actor.uid, updatedAt: serverTimestamp() });
+    tx.set(eventRef, {
+      transferId,
+      sourceBranchId: transfer.sourceBranchId,
+      destinationBranchId: transfer.destinationBranchId,
+      action: 'shipped',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      createdAt: serverTimestamp(),
+    });
+  });
+}
+
+/**
+ * Records physical receipt, including partial receipts. The destination only
+ * gains the lots corresponding to quantities physically confirmed in this call.
+ */
+export async function receiveStockTransfer(
+  transferId: string,
+  quantities: Array<{ productId: string; size: string; qty: number }>,
+  actor: TransferActor,
+): Promise<void> {
+  requireActor(actor);
+  const transferRef = doc(db(), COL.stockTransfers, transferId);
+  const eventRef = doc(collection(db(), COL.stockTransferEvents));
+  await runTransaction(db(), async (tx) => {
+    const transferSnap = await tx.get(transferRef);
+    if (!transferSnap.exists()) throw new AppError('طلب التحويل غير موجود.');
+    const transfer = mapTransfer(transferSnap.id, transferSnap.data());
+    requireBranch(actor, transfer.destinationBranchId);
+    if (transfer.status !== 'shipped' && transfer.status !== 'partially_received') {
+      throw new AppError('التحويل غير جاهز للاستلام.');
+    }
+    const requested = new Map<string, number>();
+    for (const item of quantities) {
+      const qty = Math.floor(item.qty);
+      if (qty < 0) throw new AppError('كمية الاستلام لا يمكن أن تكون سالبة.');
+      const key = item.productId + '|' + item.size;
+      requested.set(key, (requested.get(key) ?? 0) + qty);
+    }
+    const changedLines = transfer.lines.map((line) => {
+      const key = line.productId + '|' + line.size;
+      const qty = requested.get(key) ?? 0;
+      if (qty > line.shippedQty - line.receivedQty) {
+        throw new AppError('كمية الاستلام أكبر من المتبقي في التحويل.');
+      }
+      return { ...line, receivedQty: line.receivedQty + qty };
+    });
+    for (const key of requested.keys()) {
+      if (!transfer.lines.some((line) => line.productId + '|' + line.size === key)) {
+        throw new AppError('يوجد مقاس في الاستلام غير موجود في التحويل.');
+      }
+    }
+    const productIds = [...new Set(transfer.lines.filter((line) => (requested.get(line.productId + '|' + line.size) ?? 0) > 0).map((line) => line.productId))];
+    const refs = productIds.map((id) => doc(db(), COL.inventory, branchInventoryId(transfer.destinationBranchId, id)));
+    const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+    const nextByProduct = new Map<string, SizeStock[]>();
+    for (const id of productIds) {
+      const snap = snapshots[productIds.indexOf(id)]!;
+      const sizes: SizeStock[] = snap.exists() && Array.isArray(snap.data().sizes) ? snap.data().sizes as SizeStock[] : [];
+      nextByProduct.set(id, sizes);
+    }
+    for (const line of transfer.lines) {
+      const key = line.productId + '|' + line.size;
+      const qty = requested.get(key) ?? 0;
+      if (qty === 0) continue;
+      let remaining = qty;
+      let skip = line.receivedQty;
+      const incoming: ConsumedLot[] = [];
+      for (const lot of line.lots) {
+        if (skip >= lot.qty) { skip -= lot.qty; continue; }
+        const available = lot.qty - skip;
+        const take = Math.min(remaining, available);
+        if (take > 0) incoming.push({ ...lot, qty: take });
+        remaining -= take;
+        skip = 0;
+        if (remaining === 0) break;
+      }
+      if (remaining !== 0) throw new AppError('تفاصيل دفعات التحويل لا تطابق الكمية المرسلة.');
+      const sizes = nextByProduct.get(line.productId)!;
+      const sizeIndex = sizes.findIndex((row) => row.size === line.size);
+      const lots = incoming.map((lot) => ({
+        shipmentId: lot.shipmentId,
+        qty: lot.qty,
+        costPrice: lot.costPrice,
+        receivedAt: lot.receivedAt,
+      }));
+      if (sizeIndex < 0) sizes.push(reconcileSize({ size: line.size, qty: 0, lots }));
+      else sizes[sizeIndex] = reconcileSize({ ...sizes[sizeIndex]!, lots: [...sizes[sizeIndex]!.lots, ...lots] });
+    }
+    for (let i = 0; i < productIds.length; i++) {
+      const id = productIds[i]!;
+      const snap = snapshots[i]!;
+      tx.set(refs[i]!, {
+        branchId: transfer.destinationBranchId,
+        productId: id,
+        sizes: nextByProduct.get(id),
+        appliedOps: snap.exists() && Array.isArray(snap.data().appliedOps) ? snap.data().appliedOps : [],
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const complete = changedLines.every((line) => line.receivedQty === line.shippedQty);
+    tx.update(transferRef, {
+      status: complete ? 'received' : 'partially_received',
+      lines: changedLines,
+      receivedBy: actor.uid,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(eventRef, {
+      transferId,
+      sourceBranchId: transfer.sourceBranchId,
+      destinationBranchId: transfer.destinationBranchId,
+      action: complete ? 'received' : 'partially_received',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      createdAt: serverTimestamp(),
+    });
+  });
+}
