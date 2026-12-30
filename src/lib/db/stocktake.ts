@@ -170,9 +170,9 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
 
   const { shortage, surplus } = varianceValue(op.lines);
   const countRef = doc(db(), COL.stockCounts, opId);
-  const created = await runTransaction(db(), async (tx) => {
+  await runTransaction(db(), async (tx) => {
     const existing = await tx.get(countRef);
-    if (existing.exists()) return false;
+    if (existing.exists()) return;
     tx.set(countRef, {
       note: op.note.trim() || null,
       lines: op.lines,
@@ -182,7 +182,6 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
       countedByName: actor.name,
       createdAt: Timestamp.fromMillis(at),
     });
-    return true;
   });
 
   // The record is durable at this point. Re-issue the deterministic audit
