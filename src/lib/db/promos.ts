@@ -254,10 +254,16 @@ export async function publishAllCards(customers: Customer[]): Promise<number> {
   for (let i = 0; i < withPhone.length; i += 200) {
     const chunk = withPhone.slice(i, i + 200);
     const batch = writeBatch(db());
+    const deletedInBatch = new Set<string>();
     for (const customer of chunk) {
       batch.set(doc(db(), COL.cards, cardDocumentId(customer.phone, customer.branchId)), cardFields(customer));
-      if (customer.branchId !== 'elobeid' && legacyKeysToDelete.has(customer.phone)) {
+      if (
+        customer.branchId !== 'elobeid'
+        && legacyKeysToDelete.has(customer.phone)
+        && !deletedInBatch.has(customer.phone)
+      ) {
         batch.delete(doc(db(), COL.cards, customer.phone));
+        deletedInBatch.add(customer.phone);
       }
     }
     await settle(batch.commit(), 15000);
