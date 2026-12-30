@@ -36,6 +36,8 @@ export interface BranchDataMigrationPreview {
   referralsMissingReferred: number;
   referralsMissingBranchAttribution: number;
   referralsBranchMismatch: number;
+  transfersInvalidBranchReferences: number;
+  transferEventsInvalidBranchReferences: number;
 }
 
 function branchOf(raw: Record<string, unknown>): string {
@@ -65,7 +67,7 @@ export async function previewBranchDataMigration(
   }
 
   const firestore = db();
-  const [branchSnap, customerSnap, saleSnap, paymentSnap, returnSnap, expenseSnap, referralSnap] = await Promise.all([
+  const [branchSnap, customerSnap, saleSnap, paymentSnap, returnSnap, expenseSnap, referralSnap, shipmentSnap, stockCountSnap, orderSnap, inventorySnap, branchProductSnap, transferSnap, transferEventSnap] = await Promise.all([
     getDocs(collection(firestore, COL.branches)),
     getDocs(collection(firestore, COL.customers)),
     getDocs(collection(firestore, COL.sales)),
@@ -73,6 +75,13 @@ export async function previewBranchDataMigration(
     getDocs(collection(firestore, COL.returns)),
     getDocs(collection(firestore, COL.expenses)),
     getDocs(collection(firestore, COL.referrals)),
+    getDocs(collection(firestore, COL.shipments)),
+    getDocs(collection(firestore, COL.stockCounts)),
+    getDocs(collection(firestore, COL.orders)),
+    getDocs(collection(firestore, COL.inventory)),
+    getDocs(collection(firestore, COL.branchProducts)),
+    getDocs(collection(firestore, COL.stockTransfers)),
+    getDocs(collection(firestore, COL.stockTransferEvents)),
   ]);
 
   const branches: BranchRecord[] = branchSnap.docs.map((doc) => ({
@@ -143,6 +152,8 @@ export async function previewBranchDataMigration(
   let referralsMissingReferred = 0;
   let referralsMissingBranchAttribution = 0;
   let referralsBranchMismatch = 0;
+  let transfersInvalidBranchReferences = 0;
+  let transferEventsInvalidBranchReferences = 0;
   for (const doc of referralSnap.docs) {
     const raw = doc.data();
     const referrerId = String(raw.referrerId ?? '');
@@ -158,6 +169,22 @@ export async function previewBranchDataMigration(
     }
   }
 
+  for (const doc of transferSnap.docs) {
+    const raw = doc.data();
+    const source = String(raw.sourceBranchId ?? '');
+    const destination = String(raw.destinationBranchId ?? '');
+    if (!knownBranches.has(source) || !knownBranches.has(destination) || source === destination) {
+      transfersInvalidBranchReferences++;
+    }
+  }
+  for (const doc of transferEventSnap.docs) {
+    const raw = doc.data();
+    if (!knownBranches.has(String(raw.sourceBranchId ?? ''))
+      || !knownBranches.has(String(raw.destinationBranchId ?? ''))) {
+      transferEventsInvalidBranchReferences++;
+    }
+  }
+
   return {
     generatedAt: Date.now(),
     branches,
@@ -167,6 +194,11 @@ export async function previewBranchDataMigration(
       auditCollection('debtPayments', paymentSnap.docs, knownBranches),
       auditCollection('returns', returnSnap.docs, knownBranches),
       auditCollection('expenses', expenseSnap.docs, knownBranches),
+      auditCollection('shipments', shipmentSnap.docs, knownBranches),
+      auditCollection('stockCounts', stockCountSnap.docs, knownBranches),
+      auditCollection('orders', orderSnap.docs, knownBranches),
+      auditCollection('inventory', inventorySnap.docs, knownBranches),
+      auditCollection('branchProducts', branchProductSnap.docs, knownBranches),
     ],
     duplicatePhonesAcrossBranches,
     duplicatePhonesWithinBranch,
@@ -181,5 +213,7 @@ export async function previewBranchDataMigration(
     referralsMissingReferred,
     referralsMissingBranchAttribution,
     referralsBranchMismatch,
+    transfersInvalidBranchReferences,
+    transferEventsInvalidBranchReferences,
   };
 }
