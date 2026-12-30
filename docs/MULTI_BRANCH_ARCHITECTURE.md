@@ -83,22 +83,20 @@ The owner reviews it and performs the privileged activation flow:
 4. Set the actual purchase cost and create private lots.
 5. Publish only the safe operational product and stock projection to the branch.
 
-Financial privacy must be structural:
+### Accepted financial-visibility decision
 
-- Branch staff cannot read private lot documents.
-- Branch-readable inventory documents expose quantities and size labels only.
-- Branch staff cannot read owner-only financial projections or profit-bearing sales fields.
-- Sale records readable by branch staff must not contain `costPrice`, `profit`, or consumed-lot cost data. Owner-only financial details belong in a separate private record keyed to the sale, or must be returned through a trusted owner-only backend path.
-- Analytics must consume separate operational and financial projections. UI filtering is not a security boundary.
-- Firestore Rules must validate role, branch assignment, allowed fields, and immutable branch ownership.
+The owner accepted hiding purchase cost, profit, and margin from employee-facing screens only for the current phase. The data remains in Firestore and in FIFO lots/sale records; this is a UI visibility choice, not a technical security boundary. Do not introduce private lot collections or a separate financial backend solely to hide these fields without a new decision.
 
-The current app stores cost on `products`, in `sizes[].lots`, and in `sales.items[].costPrice/profit/lots`. This is a confirmed privacy blocker: current employee read access to those documents exposes the financial data regardless of UI visibility.
+- Owner interfaces may show cost and profit.
+- Employee interfaces must not display purchase cost, profit, or margin.
+- A technically capable staff member with Firestore read access may still inspect those fields. State this limitation plainly if it becomes relevant.
+- Branch data isolation remains a separate requirement and must not be weakened by this financial-visibility decision.
 
 ## 4. Inventory, FIFO, transfers, and reservations
 
 ### Inventory and FIFO
 
-The existing implementation keeps lots inside each product document so a sale can atomically read and update one product document. Separating private lot costs from operational stock changes that transaction boundary. The replacement must preserve atomicity and must not introduce a read-then-write race.
+The legacy El Obeid implementation keeps lots inside each product document. Non-El Obeid branches keep their own size rows and FIFO lots inside `inventory/{branchId}__{productId}`. Both paths must consume and restore lots inside the same transaction as the sale/return record; branch inventory operations also write durable receipts.
 
 Before implementation, choose and test a transaction design that atomically:
 - verifies operational available quantity;
@@ -191,11 +189,11 @@ Omdurman is created only after the El Obeid migration is verified. No new branch
 
 ## 9. Current-code findings that constrain implementation
 
-- `products` currently combines global identity, one selling price, branch-agnostic stock, and cost-bearing FIFO lots.
-- `recordSale` currently reads/writes product documents and stores `costPrice`, `profit`, and consumed lots in staff-readable sale documents.
+- `products` still combines central identity, El Obeid selling price, El Obeid stock, and cost-bearing FIFO lots. Other branches use `branchProducts` and `inventory`.
+- `recordSale` uses the legacy product document for El Obeid, and branch price plus branch inventory for non-El Obeid branches. Both store `costPrice`, `profit`, and consumed lots in the sale record; the accepted privacy decision hides these fields from staff UI only.
 - `firestore.rules` currently grants every active employee broad reads across products, sales, customers, shipments, and other operational collections; there is no branch isolation.
 - `users` currently maps only `owner` and `employee`.
-- The outbox has no `branchId` and carries cost-bearing operation data for receive/count/adjust previews.
+- The outbox carries the original `branchId` and routes sale/return replay through branch-aware transactions. Legacy receive/count/adjust operations still use shared products and are blocked for non-El Obeid actors.
 - The public store currently has one global catalog and one global storefront configuration.
 - The catalog publisher runs from any signed-in staff device and publishes from the single global product collection.
 - The online order flow currently has no branch selection or reservation model.
@@ -214,7 +212,7 @@ These are architectural changes across the data model, rules, transaction bounda
 - عند الإرسال تنتقل دفعات FIFO الأصلية وتكاليفها كما هي. النقل مصروف منفصل ولا يرفع تكلفة القطعة.
 - كل تغيير حالة يسجل حدثاً غير قابل للتعديل، والاستلام الجزئي يقبل operationId ثابتاً لمنع replay المكرر.
 
-هذه الخدمات ليست بعد موصولة بواجهات البيع والاستلام والجرد، ولا يوجد حتى الآن قطع كامل من مجموعة `products` القديمة. لذلك تظل طبقة انتقالية وليست إعلان جاهزية تعدد الفروع. راجع القسمين 21 و22 في `docs/TESTING.md` قبل تفعيلها.
+أصبحت شاشة البيع للفروع غير البيضاء تستخدم `branchProducts` و`inventory`، وتستهلك FIFO وتكتب إيصالات sale دائمة داخل معاملة الفاتورة. كما تعيد المرتجعات دفعاتها الأصلية إلى مخزون الفرع داخل معاملة واحدة. الأبيض ما زال يستخدم `products` القديم، والاستلام والجرد والتعديل ما زالت على المسارات القديمة ومقفلة للفروع الجديدة. لا توجد حتى الآن اختبارات Firebase Emulator أو تفعيل إنتاجي؛ راجع الحالات 32–36 في `docs/TESTING.md` قبل اعتبار المسار جاهزاً.
 
 
 ## واجهات الإدارة التي أضيفت
@@ -222,7 +220,7 @@ These are architectural changes across the data model, rules, transaction bounda
 - صفحة `/transfers` متاحة ضمن قائمة البضاعة: تعرض التحويلات الواردة والصادرة للفرع، وتدعم إنشاء الطلب والاعتماد والإرسال واستلام المتبقي. المالك يرى جميع الفروع.
 - صفحة `/branch-pricing` مخفية عن قائمة الموظفين ومحروسة كمسار مالك، وتتيح ضبط سعر البيع وحد التنبيه والتوفر لكل فرع.
 - صفحة الفريق تتيح تهيئة سجلات الأبيض وأم درمان إذا لم تكن موجودة، وتعيين موظف نشط من الفرع نفسه كمدير مسؤول عن اعتماد التحويلات الواردة.
-- لم يتم بعد ربط مسار البيع بأسعار `branchProducts` ومخزون `inventory`؛ صفحة الأسعار هي إدارة إعدادات مستقلة إلى حين cutover.
+- شاشة البيع للفروع غير البيضاء مرتبطة الآن بأسعار `branchProducts` ومخزون `inventory`؛ الأبيض ما زال على مساره القديم. لا يوجد بعد محدد سياق فرع للمالك، لذلك سياق المالك التشغيلي الافتراضي ما زال الأبيض.
 
 
 وتوسعت طبقة المخزون الفرعي لتشمل:
