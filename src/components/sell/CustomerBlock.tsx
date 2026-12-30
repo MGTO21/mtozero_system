@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { IconCheck, IconSearch, IconUserCircle, IconUsers, IconX } from '@/components/ui/Icons';
 import { findCustomerByPhone, useCustomers } from '@/lib/db/customers';
 import { money, whatsappNumber } from '@/lib/format';
-import type { Customer } from '@/lib/types';
+import type { BranchId, Customer } from '@/lib/types';
 
 export interface CustomerSelection {
   name: string;
@@ -22,13 +22,14 @@ interface Props {
   maxCredit: number;
   /** Name becomes mandatory once the sale is on credit. */
   nameRequired: boolean;
+  branchId: BranchId;
 }
 
 /**
  * Customer capture during a sale. Typing a phone number looks the person up, which
  * is what turns the sales log into a marketing list without any extra data entry.
  */
-export function CustomerBlock({ value, onChange, maxCredit, nameRequired }: Props) {
+export function CustomerBlock({ value, onChange, maxCredit, nameRequired, branchId }: Props) {
   const [looking, setLooking] = useState(false);
   const [lookup, setLookup] = useState('');
   const { data: customers } = useCustomers();
@@ -44,6 +45,7 @@ export function CustomerBlock({ value, onChange, maxCredit, nameRequired }: Prop
     if (!q || value.matched) return [];
     const digits = q.replace(/\D/g, '');
     return customers
+      .filter((c) => c.branchId === branchId)
       .filter(
         (c) =>
           c.name.toLowerCase().includes(q) ||
@@ -51,7 +53,7 @@ export function CustomerBlock({ value, onChange, maxCredit, nameRequired }: Prop
           c.referralCode.toLowerCase() === q,
       )
       .slice(0, 5);
-  }, [customers, lookup, value.matched]);
+  }, [customers, lookup, value.matched, branchId]);
 
   /** Fills the whole block from an existing record — no retyping, no lookup round trip. */
   function pick(customer: Customer) {
@@ -84,7 +86,7 @@ export function CustomerBlock({ value, onChange, maxCredit, nameRequired }: Prop
     setLooking(true);
     const timer = window.setTimeout(async () => {
       try {
-        const found = await findCustomerByPhone(normalized);
+        const found = await findCustomerByPhone(normalized, branchId);
         if (cancelled) return;
         onChange({
           ...value,
@@ -102,7 +104,7 @@ export function CustomerBlock({ value, onChange, maxCredit, nameRequired }: Prop
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value.phone]);
+  }, [value.phone, branchId]);
 
   const credit = value.matched?.creditBalance ?? 0;
   const applicable = Math.min(credit, maxCredit);
