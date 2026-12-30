@@ -7,6 +7,7 @@ import type { BranchId, ConsumedLot, SizeStock, StockTransfer, StockTransferLine
 import { AppError, COL } from './collections';
 import { branchInventoryId } from './branch-inventory';
 import { consumeFifo, reconcileSize } from './sale-math';
+import { normalizeStoredSizes } from './products';
 
 type TransferActor = { uid: string; name: string; role: string; branchId: BranchId | null };
 type RequestLine = { productId: string; productName: string; size: string; qty: number };
@@ -168,7 +169,7 @@ export async function shipStockTransfer(transferId: string, actor: TransferActor
       const snap = snapshots[index]!;
       if (!snap.exists()) throw new AppError('مخزون أحد المنتجات غير موجود في الفرع المرسل.');
       const raw = snap.data();
-      const sizes = Array.isArray(raw.sizes) ? raw.sizes as SizeStock[] : [];
+      const sizes = normalizeStoredSizes(raw);
       const sizeIndex = sizes.findIndex((row) => row.size === line.size);
       if (sizeIndex < 0) throw new AppError('المقاس ' + line.size + ' غير موجود في مخزون ' + line.productName + '.');
       const currentSizes = nextByProduct.get(line.productId) ?? sizes;
@@ -252,7 +253,7 @@ export async function receiveStockTransfer(
     const nextByProduct = new Map<string, SizeStock[]>();
     for (const id of productIds) {
       const snap = snapshots[productIds.indexOf(id)]!;
-      const sizes: SizeStock[] = snap.exists() && Array.isArray(snap.data().sizes) ? snap.data().sizes as SizeStock[] : [];
+      const sizes: SizeStock[] = snap.exists() ? normalizeStoredSizes(snap.data()) : [];
       nextByProduct.set(id, sizes);
     }
     for (const line of transfer.lines) {
