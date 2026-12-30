@@ -50,6 +50,9 @@ export default function BranchDataMigrationPage() {
       + preview.referralsMissingReferrer + preview.referralsMissingReferred
       + preview.referralsMissingBranchAttribution + preview.referralsBranchMismatch
       + preview.transfersInvalidBranchReferences + preview.transferEventsInvalidBranchReferences
+      + preview.inventoryIdentityMismatches + preview.inventoryMissingProducts
+      + preview.inventoryLotQuantityMismatches + preview.branchProductIdentityMismatches
+      + preview.branchProductsMissingProducts
     : 0;
   const identityIssues = preview
     ? preview.duplicatePhonesAcrossBranches.length
@@ -136,6 +139,11 @@ export default function BranchDataMigrationPage() {
               <AuditRow label="إسناد فرع الإحالة لا يطابق العميل" value={preview.referralsBranchMismatch} />
               <AuditRow label="تحويلات بفروع مصدر/وجهة غير صالحة" value={preview.transfersInvalidBranchReferences} />
               <AuditRow label="أحداث تحويل بفروع غير صالحة" value={preview.transferEventsInvalidBranchReferences} />
+              <AuditRow label="وثائق مخزون بمفتاح أو فرع غير مطابق" value={preview.inventoryIdentityMismatches} />
+              <AuditRow label="وثائق مخزون تشير إلى منتجات مفقودة" value={preview.inventoryMissingProducts} />
+              <AuditRow label="اختلاف كمية المقاس عن مجموع الدفعات" value={preview.inventoryLotQuantityMismatches} />
+              <AuditRow label="أسعار الفروع بمفتاح أو فرع غير مطابق" value={preview.branchProductIdentityMismatches} />
+              <AuditRow label="أسعار فروع تشير إلى منتجات مفقودة" value={preview.branchProductsMissingProducts} />
             </div>
           </section>
 
