@@ -93,9 +93,6 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
     case 'return':
       return recordReturn(op.saleId, op.itemIndex, op.qty, op.reason, entry.actor, options);
     case 'receive':
-      if (entry.actor.branchId !== 'elobeid') {
-        throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
-      }
       await applyReceive(entry.id, op, entry.actor);
       return;
     case 'count':
