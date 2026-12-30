@@ -436,6 +436,11 @@ export async function recordSale(
   actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<{ saleId: string; remaining: RemainingStock; alreadyApplied: boolean }> {
+  // Defense in depth: the current stock transaction still targets the shared
+  // legacy products collection. Never let a non-El Obeid actor decrement it.
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('البيع لهذا الفرع غير مفعّل بعد. مخزون وأسعار الفروع لم تُربط بمسار البيع حتى الآن.');
+  }
   const lines = input.lines.map((l) => ({ ...l, qty: Math.floor(l.qty) }));
   const { gross } = validateSale({ ...input, lines });
   const promoCode = input.promoCode ? normalizeCode(input.promoCode) : '';
