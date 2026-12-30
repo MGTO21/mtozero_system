@@ -375,15 +375,32 @@ service cloud.firestore {
 
     /* ---------- shipments ---------- */
     match /shipments/{shipmentId} {
-      allow read: if member();
-      allow create, update: if member();
+      allow read: if member()
+        && (!('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
+      allow create: if member()
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId);
+      allow update: if member()
+        && canAccessBranch(('branchId' in resource.data) ? resource.data.branchId : 'elobeid')
+        && (
+          ('branchId' in resource.data && request.resource.data.branchId == resource.data.branchId)
+          || (!('branchId' in resource.data) && !('branchId' in request.resource.data))
+        );
       // Deleting a shipment would orphan the lots that reference it.
       allow delete: if false;
     }
 
     match /shipmentGroups/{groupId} {
       allow read: if member();
-      allow create, update: if member();
+      allow create: if member()
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId);
+      allow update: if member()
+        && canAccessBranch(('branchId' in resource.data) ? resource.data.branchId : 'elobeid')
+        && (
+          ('branchId' in resource.data && request.resource.data.branchId == resource.data.branchId)
+          || (!('branchId' in resource.data) && !('branchId' in request.resource.data))
+        );
       allow delete: if isOwner();
     }
 
