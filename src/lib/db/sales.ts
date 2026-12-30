@@ -361,6 +361,7 @@ export interface SaleLine {
 }
 
 export interface SaleInput {
+  reservationId?: string;
   lines: SaleLine[];
   customerName?: string;
   customerPhone?: string;
@@ -477,12 +478,17 @@ export async function recordSale(
   const productIds = [...byProduct.keys()];
   const saleRef = doc(db(), COL.sales, options.id);
   const customerRef = input.customerId ? doc(db(), COL.customers, input.customerId) : null;
+  const reservationRef = input.reservationId ? doc(db(), 'websiteReservations', input.reservationId) : null;
 
   const result = await runTransaction(db(), async (tx) => {
     // Every read must precede every write in a Firestore transaction.
     const existing = await tx.get(saleRef);
     if (existing.exists()) return { left: {} as RemainingStock, alreadyApplied: true };
 
+    const reservationSnap = reservationRef ? await tx.get(reservationRef) : null;
+    if (reservationRef && (!reservationSnap?.exists() || reservationSnap.data().status !== 'active' || reservationSnap.data().branchId !== actor.branchId)) {
+      throw new AppError('حجز الطلب انتهى أو لم يعد صالحاً. أعد تأكيد توفر المخزون قبل التسليم.');
+    }
     const productSnaps = await Promise.all(
       productIds.map((id) => tx.get(doc(db(), COL.products, id))),
     );
@@ -526,12 +532,13 @@ export async function recordSale(
 
     const items: SaleItem[] = [];
     const left: RemainingStock = {};
-    const legacyUpdates: { ref: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes> }[] = [];
+    const legacyUpdates: { ref: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes>; reservedBySize: Record<string, number> }[] = [];
     const branchUpdates: {
       ref: ReturnType<typeof doc>;
       sizes: ReturnType<typeof normalizeStoredSizes>;
       raw: Record<string, unknown>;
       productId: string;
+      reservedBySize: Record<string, number>;
     }[] = [];
 
     productSnaps.forEach((snap, i) => {
@@ -546,6 +553,7 @@ export async function recordSale(
       let branchInventoryData: Record<string, unknown> | null = null;
       let branchListPrice: number | null = null;
       let sizes: ReturnType<typeof normalizeStoredSizes>;
+      const reservedBySize = { ...((actor.branchId === 'elobeid' ? data.reservedBySize : branchInventoryData?.reservedBySize) as Record<string, number> | undefined ?? {}) };
 
       if (actor.branchId === 'elobeid') {
         sizes = normalizeStoredSizes(data);
@@ -570,12 +578,19 @@ export async function recordSale(
         }
         sizes = normalizeStoredSizes(branchInventoryData);
       }
+      const currentReserved = { ...((actor.branchId === 'elobeid' ? data.reservedBySize : branchInventoryData?.reservedBySize) as Record<string, number> | undefined ?? {}) };
 
       for (const line of productLines) {
         const index = sizes.findIndex((s) => s.size === line.size);
         if (index === -1) throw new AppError(`المقاس ${line.size} غير موجود في "${productName}".`);
 
         const current = sizes[index]!.qty;
+        const reserved = Math.max(0, Number(currentReserved[line.size] ?? 0));
+        const ownReserved = reservationSnap?.exists() && Array.isArray(reservationSnap.data().lines)
+          ? (reservationSnap.data().lines as Record<string, unknown>[]).filter((held) => held.productId === productId && held.size === line.size).reduce((sum, held) => sum + Number(held.qty ?? 0), 0)
+          : 0;
+        if (reservationRef && ownReserved !== line.qty) throw new AppError('كمية الحجز لا تطابق كمية الطلب.');
+        if (current - reserved + ownReserved < line.qty) throw new AppError(`المتوفر من مقاس ${line.size} بعد الحجوزات أقل من الكمية المطلوبة.`);
         if (current === 0) throw new AppError(`المقاس ${line.size} من "${productName}" غير متوفر.`);
         if (current < line.qty)
           throw new AppError(`المتوفر من مقاس ${line.size} في "${productName}" هو ${current} فقط.`);
@@ -605,14 +620,19 @@ export async function recordSale(
         left[`${productId}|${line.size}`] = current - line.qty;
       }
 
+      if (reservationRef) {
+        for (const line of productLines) currentReserved[line.size] = Math.max(0, Number(currentReserved[line.size] ?? 0) - line.qty);
+        for (const key of Object.keys(currentReserved)) if (currentReserved[key] === 0) delete currentReserved[key];
+      }
       if (actor.branchId === 'elobeid') {
-        legacyUpdates.push({ ref: snap.ref, sizes });
+        legacyUpdates.push({ ref: snap.ref, sizes, reservedBySize: currentReserved });
       } else {
         branchUpdates.push({
           ref: branchInventorySnap!.ref,
           sizes,
           raw: branchInventoryData!,
           productId,
+          reservedBySize: currentReserved,
         });
       }
     });
@@ -620,6 +640,7 @@ export async function recordSale(
     for (const update of legacyUpdates) {
       tx.update(update.ref, {
         sizes: update.sizes,
+        reservedBySize: update.reservedBySize,
         lastSoldAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -627,6 +648,7 @@ export async function recordSale(
     for (const update of branchUpdates) {
       tx.update(update.ref, {
         sizes: update.sizes,
+        reservedBySize: update.reservedBySize,
         appliedOps: markApplied(update.raw, options.id),
         updatedAt: serverTimestamp(),
       });
@@ -641,6 +663,8 @@ export async function recordSale(
         createdAt: serverTimestamp(),
       });
     }
+
+    if (reservationRef) tx.update(reservationRef, { status: 'consumed', consumedAt: serverTimestamp() });
 
     tx.set(saleRef, {
       branchId: actor.branchId,
