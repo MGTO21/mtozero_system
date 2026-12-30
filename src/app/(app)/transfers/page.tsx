@@ -53,8 +53,11 @@ export default function TransfersPage() {
   const selectedInventory = inventory.find((row) => row.productId === productId);
   const selectedProduct = products.find((row) => row.id === productId);
   const availableSizes = selectedInventory?.sizes ?? [];
+  const activeDestination = destination === source
+    ? (branchOptions.find((branch) => branch.id !== source)?.id ?? destination)
+    : destination;
   const sourceName = branches.find((branch) => branch.id === source)?.name ?? source;
-  const destinationName = branches.find((branch) => branch.id === destination)?.name ?? destination;
+  const destinationName = branches.find((branch) => branch.id === activeDestination)?.name ?? activeDestination;
 
   async function createRequest() {
     if (!lines.length) {
@@ -64,7 +67,7 @@ export default function TransfersPage() {
     setBusy('create');
     try {
       const id = await requestStockTransfer(
-        { sourceBranchId: source, destinationBranchId: destination, lines, note },
+        { sourceBranchId: source, destinationBranchId: activeDestination, lines, note },
         { uid: actor.uid, name: actor.name, role: profile?.role ?? 'employee', branchId: profile?.branchId ?? null },
       );
       toast.success('تم إنشاء طلب التحويل ' + id);
@@ -134,7 +137,7 @@ export default function TransfersPage() {
             </label>
             <label className="block text-[0.8rem] font-bold">
               الفرع المستقبِل
-              <select className="field mt-1" value={destination} onChange={(event) => setDestination(event.target.value as BranchId)}>
+              <select className="field mt-1" value={activeDestination} onChange={(event) => setDestination(event.target.value as BranchId)}>
                 {branchOptions.filter((branch) => branch.id !== source).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
               </select>
             </label>
@@ -197,7 +200,7 @@ export default function TransfersPage() {
           </label>
           <div className="flex items-center justify-between gap-3">
             <p className="text-[0.76rem] text-fg-3">{sourceName} ← {destinationName}</p>
-            <Button loading={busy === 'create'} disabled={busy !== '' || !lines.length || source === destination} onClick={() => void createRequest()}>
+            <Button loading={busy === 'create'} disabled={busy !== '' || !lines.length || source === activeDestination} onClick={() => void createRequest()}>
               إرسال طلب التحويل
             </Button>
           </div>
