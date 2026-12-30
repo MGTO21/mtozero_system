@@ -5,6 +5,7 @@ import {
   doc,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -114,6 +115,7 @@ export async function updateShipment(
   patch: { name: string; supplier?: string; extraCost: number; note?: string },
   actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<void> {
+  if (shipment.branchId !== actor.branchId) throw new AppError('لا يمكن تعديل شحنة تابعة لفرع آخر.');
   // Same guards as creating: an edit must not be able to leave a shipment nameless
   // or with negative freight, which it could before.
   if (!patch.name.trim()) throw new AppError('اسم الشحنة مطلوب.');
@@ -143,20 +145,28 @@ export async function groupShipments(
   if (!name.trim()) throw new AppError('اسم المجموعة مطلوب.');
   if (shipmentIds.length < 2) throw new AppError('اختر شحنتين على الأقل للدمج.');
 
-  // One batch for the group and its members: the grouping either lands whole or
-  // not at all, and it lands in the local cache straight away when offline.
-  const group = doc(collection(db(), COL.shipmentGroups));
-  const batch = writeBatch(db());
-  batch.set(group, { branchId: actor.branchId, name: name.trim(), createdAt: serverTimestamp() });
-  for (const id of shipmentIds) {
-    batch.update(doc(db(), COL.shipments, id), { groupId: group.id });
+  if (new Set(shipmentIds).size !== shipmentIds.length) {
+    throw new AppError('يوجد تكرار في الشحنات المختارة.');
   }
-  await settle(batch.commit());
+  const group = doc(collection(db(), COL.shipmentGroups));
+  await runTransaction(db(), async (tx) => {
+    const refs = shipmentIds.map((id) => doc(db(), COL.shipments, id));
+    const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+    if (snapshots.some((snapshot) => !snapshot.exists())) {
+      throw new AppError('إحدى الشحنات المختارة لم تعد موجودة.');
+    }
+    if (snapshots.some((snapshot) => ((snapshot.data().branchId as BranchId) ?? 'elobeid') !== actor.branchId)) {
+      throw new AppError('لا يمكن دمج شحنات من فروع مختلفة.');
+    }
+    tx.set(group, { branchId: actor.branchId, name: name.trim(), createdAt: serverTimestamp() });
+    refs.forEach((ref) => tx.update(ref, { groupId: group.id }));
+  });
 
   await logActivity(actor, 'grouped_shipments', `دمج ${shipmentIds.length} شحنات في "${name.trim()}"`);
 }
 
-export async function ungroupShipment(shipment: Shipment, actor: { uid: string; name: string }): Promise<void> {
+export async function ungroupShipment(shipment: Shipment, actor: { uid: string; name: string; branchId: BranchId }): Promise<void> {
+  if (shipment.branchId !== actor.branchId) throw new AppError('لا يمكن تعديل شحنة تابعة لفرع آخر.');
   await settle(updateDoc(doc(db(), COL.shipments, shipment.id), { groupId: null }));
   await logActivity(actor, 'grouped_shipments', `أخرج الشحنة "${shipment.name}" من مجموعتها`);
 }
