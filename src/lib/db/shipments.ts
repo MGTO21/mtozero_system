@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
-import type { Shipment, ShipmentGroup, StockLot } from '@/lib/types';
+import type { BranchId, Shipment, ShipmentGroup, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 import { applyStockOperation, markApplied, normalizeStoredSizes, reconcileSize } from './products';
@@ -198,8 +198,11 @@ export function prepareReceiveLines(lines: ReceiveLine[]): ReceiveLine[] {
 export async function applyReceive(
   opId: string,
   op: ReceiveOp,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<{ received: number }> {
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+  }
   const byProduct = new Map<string, ReceiveLine[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
