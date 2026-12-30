@@ -1,10 +1,11 @@
 'use client';
 
-import { collection, query, where } from 'firebase/firestore';
+import { collection, doc, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, BranchInventory, BranchProduct, SizeStock } from '@/lib/types';
-import { COL } from './collections';
+import { AppError, COL } from './collections';
+import { markApplied, wasApplied } from './products';
 
 /**
  * Stable document keys make the branch/product relationship unique without a
@@ -92,4 +93,53 @@ export function useBranchInventory(branchId: BranchId | null) {
     [branchId],
     mapBranchInventory,
   );
+}
+
+
+/**
+ * Branch-scoped atomic stock mutation. The inventory document and its permanent
+ * receipt are committed together, so retries cannot apply a movement twice.
+ * This is a foundation API; legacy sales/receiving screens are not switched
+ * until their complete workflows are migrated together.
+ */
+export async function applyBranchInventoryOperation(
+  branchId: BranchId,
+  productId: string,
+  opId: string,
+  operationType: 'shipment_receive' | 'stock_adjust' | 'stock_count' | 'transfer_receive',
+  actorUid: string,
+  mutate: (current: Record<string, unknown>) => { sizes: SizeStock[] },
+): Promise<boolean> {
+  if (!branchId || !productId || !opId || !actorUid) {
+    throw new AppError('بيانات عملية المخزون غير مكتملة.');
+  }
+  const targetId = branchInventoryId(branchId, productId);
+  const receiptId = encodeURIComponent(branchId) + '__' + encodeURIComponent(productId) + '__' + encodeURIComponent(opId);
+  return runTransaction(db(), async (tx) => {
+    const inventoryRef = doc(db(), COL.inventory, targetId);
+    const receiptRef = doc(db(), COL.stockOperationReceipts, receiptId);
+    const [receipt, inventory] = await Promise.all([tx.get(receiptRef), tx.get(inventoryRef)]);
+    if (receipt.exists()) return false;
+    const current = inventory.exists() ? inventory.data() : {};
+    if (inventory.exists() && wasApplied(current, opId)) {
+      tx.set(receiptRef, {
+        branchId, productId, opId, operationType,
+        createdBy: actorUid, createdAt: serverTimestamp(),
+      });
+      return false;
+    }
+    const changed = mutate(current);
+    tx.set(inventoryRef, {
+      branchId,
+      productId,
+      sizes: changed.sizes,
+      appliedOps: markApplied(current, opId),
+      updatedAt: serverTimestamp(),
+    }, { merge: false });
+    tx.set(receiptRef, {
+      branchId, productId, opId, operationType,
+      createdBy: actorUid, createdAt: serverTimestamp(),
+    });
+    return true;
+  });
 }
