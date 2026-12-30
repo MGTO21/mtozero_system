@@ -169,6 +169,73 @@ export interface Product {
   hdHash?: string;
 }
 
+/**
+ * Branch-specific commercial settings. Product identity remains central while
+ * each branch owns its selling price and availability.
+ */
+export interface BranchProduct {
+  id: string;
+  branchId: BranchId;
+  productId: string;
+  sellPrice: number;
+  lowStockThreshold: number;
+  isAvailable: boolean;
+  updatedAt: Timestamp | null;
+}
+
+/**
+ * Physical stock for one product in one branch. Lots stay together with their
+ * size rows so FIFO can be consumed atomically from this single document.
+ * This is the target model; legacy Product.sizes remains during migration.
+ */
+export interface BranchInventory {
+  id: string;
+  branchId: BranchId;
+  productId: string;
+  sizes: SizeStock[];
+  updatedAt: Timestamp | null;
+  appliedOps?: string[];
+}
+
+/** Lifecycle of an inter-branch stock transfer. */
+export type StockTransferStatus =
+  | 'pending'
+  | 'approved'
+  | 'shipped'
+  | 'partially_received'
+  | 'received'
+  | 'rejected'
+  | 'cancelled';
+
+export interface StockTransferLine {
+  productId: string;
+  productName: string;
+  size: string;
+  requestedQty: number;
+  approvedQty: number;
+  shippedQty: number;
+  receivedQty: number;
+  /** Original FIFO lots and their costs travel with the physical goods. */
+  lots: ConsumedLot[];
+}
+
+export interface StockTransfer {
+  id: string;
+  sourceBranchId: BranchId;
+  destinationBranchId: BranchId;
+  status: StockTransferStatus;
+  lines: StockTransferLine[];
+  requestedBy: string;
+  requestedByName: string;
+  approvedBy?: string | null;
+  approvedByName?: string | null;
+  shippedBy?: string | null;
+  receivedBy?: string | null;
+  note?: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export interface ProductPhoto {
   id: string;
   /** Changes with the picture, so cached copies refresh. */
