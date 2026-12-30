@@ -27,6 +27,7 @@ import { publishCard } from './promos';
 export function mapCustomer(id: string, raw: Record<string, unknown>): Customer {
   return {
     id,
+    branchId: (raw.branchId as Customer['branchId']) ?? 'elobeid',
     name: String(raw.name ?? 'عميل'),
     phone: String(raw.phone ?? ''),
     note: (raw.note as string) || undefined,
@@ -56,8 +57,10 @@ export function mapReferral(id: string, raw: Record<string, unknown>): Referral 
     id,
     referrerId: String(raw.referrerId ?? ''),
     referrerName: String(raw.referrerName ?? ''),
+    referrerBranchId: (raw.referrerBranchId as Referral['referrerBranchId']) ?? 'elobeid',
     referredId: String(raw.referredId ?? ''),
     referredName: String(raw.referredName ?? ''),
+    referredBranchId: (raw.referredBranchId as Referral['referredBranchId']) ?? 'elobeid',
     saleId: String(raw.saleId ?? ''),
     reward: Number(raw.reward ?? 0),
     createdAt: (raw.createdAt as Timestamp) ?? null,
@@ -113,7 +116,7 @@ export async function findCustomerByCode(code: string): Promise<Customer | null>
  */
 export async function ensureCustomer(
   input: { name: string; phone: string; referredByCode?: string },
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: Customer['branchId'] },
 ): Promise<Customer | null> {
   const normalized = whatsappNumber(input.phone);
   if (!normalized) return null;
@@ -141,6 +144,7 @@ export async function ensureCustomer(
   // customer must still be created and the sale must still go through.
   const batch = writeBatch(db());
   batch.set(created, {
+    branchId: actor.branchId,
     name,
     phone: normalized,
     note: null,
@@ -224,8 +228,10 @@ export async function awardReferralIfDue(
     tx.set(referralRef, {
       referrerId: referrer.id,
       referrerName: referrer.name,
+      referrerBranchId: referrer.branchId,
       referredId: customer.id,
       referredName: customer.name,
+      referredBranchId: customer.branchId,
       saleId,
       reward,
       createdAt: serverTimestamp(),
