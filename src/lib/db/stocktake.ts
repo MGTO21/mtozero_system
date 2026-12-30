@@ -18,7 +18,7 @@ import { settle } from '@/lib/offline/write';
 import type { Product, SizeStock, StockCount, StockCountLine } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
-import { applyManualQty, markApplied, normalizeStoredSizes, wasApplied } from './products';
+import { applyManualQty, applyStockOperation, markApplied, normalizeStoredSizes } from './products';
 
 export { sizeAverageCost } from './sale-math';
 
@@ -98,18 +98,10 @@ async function shiftProduct(
   productId: string,
   productName: string,
   moves: { size: string; delta: number; cost: number; remove?: boolean }[],
+  actorUid: string,
 ): Promise<boolean> {
-  return runTransaction(db(), async (tx) => {
-    const ref = doc(db(), COL.products, productId);
-    const snap = await tx.get(ref);
-    if (!snap.exists()) throw new AppError(`المنتج "${productName}" غير موجود.`);
-    const data = snap.data();
-    if (wasApplied(data, opId)) return false;
-
+  return applyStockOperation(opId, productId, 'stock_adjust', actorUid, (data) => {
     const fallbackCost = Number(data.costPrice ?? 0);
-    // Normalized, not reconciled raw: the untouched sizes of this product are
-    // rewritten along with the changed ones, and a pre-lot size row has no
-    // `lots` to rebuild its quantity from.
     let next: SizeStock[] = normalizeStoredSizes(data);
     for (const move of moves) {
       const index = next.findIndex((s) => s.size === move.size);
@@ -128,16 +120,13 @@ async function shiftProduct(
         next = next.map((s, i) => (i === index ? adjusted : s));
       }
     }
-
     next.sort((a, b) => {
       const na = Number(a.size);
       const nb = Number(b.size);
       if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
       return a.size.localeCompare(b.size, 'ar');
     });
-
-    tx.update(ref, { sizes: next, appliedOps: markApplied(data, opId), updatedAt: serverTimestamp() });
-    return true;
+    return { sizes: next, appliedOps: markApplied(data, opId) };
   });
 }
 
@@ -161,6 +150,7 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
         productId,
         rows[0]!.productName,
         rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
+        actor.uid,
       );
     } catch (err) {
       firstError ??= err;
@@ -226,6 +216,7 @@ export async function applyAdjust(opId: string, op: AdjustOp, actor: { uid: stri
     op.productId,
     op.productName,
     op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
+    actor.uid,
   );
   // Re-issue the same audit write on replay. If the stock transaction
   // committed but the best-effort activity write failed, the retry repairs it.
