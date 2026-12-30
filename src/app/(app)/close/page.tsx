@@ -198,7 +198,7 @@ export default function DailyClosePage() {
                   hint={
                     refunded < returnedValue
                       ? `${num(branchReturns.length)} مرتجع بقيمة ${money(returnedValue)} — الباقي خُصم من الدين`
-                      : `${num(returns.data.length)} مرتجع`
+                      : `${num(branchReturns.length)} مرتجع`
                   }
                 />
               ) : null}
