@@ -66,7 +66,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProductPage({ params, searchParams }: Props) {
   const branchId = searchParams?.branch === 'omdurman' ? 'omdurman' : 'elobeid';
   const [baseItem, config, catalog, categories, branchProduct] = await Promise.all([fetchProduct(params.id), fetchStoreConfig(), fetchCatalog(), fetchCategories(), fetchBranchProduct(params.id, branchId)]);
-  const item = baseItem && branchProduct ? { ...baseItem, price: branchProduct.price, compareAtPrice: branchProduct.price < baseItem.compareAtPrice ? baseItem.compareAtPrice : 0, sizes: branchProduct.sizes } : baseItem;
+  const item = baseItem ? (branchProduct
+    ? { ...baseItem, price: branchProduct.price, compareAtPrice: branchProduct.price < baseItem.compareAtPrice ? baseItem.compareAtPrice : 0, sizes: branchProduct.sizes }
+    : { ...baseItem, listed: false, soldOut: true, sizes: baseItem.sizes.map((size) => ({ ...size, state: 'out' as const })) }) : null;
   // A sold-out product keeps its page (and its place in Google) until it is back.
   if (!item || !(item.listed || item.soldOut)) notFound();
   const category = categoryById(categories, item.category);
