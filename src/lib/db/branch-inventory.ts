@@ -181,6 +181,7 @@ export async function adjustBranchInventory(
   opId: string,
   actorUid: string,
   moves: Array<{ size: string; delta: number; costPrice: number; remove?: boolean }>,
+  operationType: 'stock_adjust' | 'stock_count' = 'stock_adjust',
 ): Promise<boolean> {
   if (moves.length === 0) throw new AppError('لا توجد تعديلات مخزون لحفظها.');
   for (const move of moves) {
@@ -190,7 +191,7 @@ export async function adjustBranchInventory(
     }
   }
   return applyBranchInventoryOperation(
-    branchId, productId, opId, 'stock_adjust', actorUid,
+    branchId, productId, opId, operationType, actorUid,
     (current) => {
       let sizes = normalizeStoredSizes(current);
       for (const move of moves) {
