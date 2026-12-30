@@ -178,7 +178,7 @@ export async function fetchBranchProduct(productId: string, branchId: 'elobeid' 
     readDocument(branchId === 'elobeid' ? 'products' : 'inventory', inventoryPath),
   ]);
   if (!inventory || commercial?.isAvailable === false) return null;
-  if (branchId !== 'elobeid' && (!commercial || inventory.branchId !== branchId)) return null;
+  if (branchId !== 'elobeid' && (!commercial || commercial.branchId !== branchId || inventory.branchId !== branchId)) return null;
   const price = Number(commercial?.sellPrice ?? (branchId === 'elobeid' ? inventory.sellPrice : NaN));
   if (!Number.isFinite(price) || price < 0) return null;
   const reserved = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
