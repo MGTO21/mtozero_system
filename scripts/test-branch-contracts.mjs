@@ -149,5 +149,7 @@ test('order updates cannot cross branch boundaries or reassign an order', () => 
   const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
   assert.match(orderRules, /canAccessBranch\(dataBranch\(resource\.data\)\)/);
   assert.match(orderRules, /dataBranch\(request\.resource\.data\) == dataBranch\(resource\.data\)/);
-  assert.match(storeOrders, /الطلب تابع لفرع مختلف/);
+  assert.match(storeOrders, /if \(!isOwner && actor\.branchId !== order\.branchId\)/);
+  assert.match(storeOrders, /const saleActor = \{ \.\.\.actor, branchId: order\.branchId \}/);
+  assert.match(orderPage, /deliverOrder\(order, products,[\s\S]*actor, isOwner\)/);
 });

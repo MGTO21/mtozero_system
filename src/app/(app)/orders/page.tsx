@@ -120,6 +120,7 @@ export default function OrdersPage() {
 
 function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; products: Product[]; onClose: () => void }) {
   const actor = useActor();
+  const { isOwner } = useAuth();
   const toast = useToast();
   const { settings } = useSettings();
   const { confirm, dialog } = useConfirm();
@@ -174,7 +175,7 @@ function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; pr
       confirmLabel: 'سجّل التسليم',
       action: async () => {
         try {
-          const result = await deliverOrder(order, products, { status: payment, referralReward: settings.referralReward }, actor);
+          const result = await deliverOrder(order, products, { status: payment, referralReward: settings.referralReward }, actor, isOwner);
           toast.success(result.queued ? 'اتسجّل التسليم على الجهاز — يُرسل مع الشبكة' : 'اتسلّم واتسجّلت البيعة');
           onClose();
         } catch (err) {

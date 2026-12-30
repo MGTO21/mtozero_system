@@ -465,9 +465,11 @@ export async function deliverOrder(
   order: StoreOrder,
   products: Product[],
   payment: { status: 'paid' | 'debt'; referralReward: number },
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
+  isOwner = false,
 ): Promise<{ saleId: string; queued: boolean }> {
-  if (actor.branchId !== order.branchId) throw new AppError('الطلب تابع لفرع مختلف. افتح الطلب من حساب الفرع المسؤول عنه.');
+  if (!isOwner && actor.branchId !== order.branchId) throw new AppError('الطلب تابع لفرع مختلف. افتح الطلب من حساب الفرع المسؤول عنه.');
+  const saleActor = { ...actor, branchId: order.branchId };
   const cart = order.items.map((item) => {
     const product = products.find((p) => p.id === item.productId);
     if (!product) throw new AppError(`المنتج "${item.name}" ما موجود في المخزون.`);
@@ -490,7 +492,7 @@ export async function deliverOrder(
       note: `طلب الموقع ${order.number}${order.deliveryFee > 0 ? ` — رسوم توصيل ${order.deliveryFee} ج` : ''}`,
       referralReward: payment.referralReward,
     },
-    actor,
+    saleActor,
   );
 
   await setOrderStatus(order, 'delivered', actor, { saleId: result.id });
