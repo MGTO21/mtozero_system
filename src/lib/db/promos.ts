@@ -180,8 +180,8 @@ export function mapCard(raw: Record<string, unknown>): CustomerCard {
 
 /**
  * The fields a customer may see about themselves. First name only — the card
- * is readable by anyone who knows the phone number, so it carries nothing a
- * stranger could misuse: no surname, no phone, no purchases, no debts.
+ * is readable by anyone who knows the phone and branch, so it carries nothing
+ * a stranger could misuse: no surname, no phone, no purchases, no debts.
  */
 export function cardFields(customer: {
   name: string;
