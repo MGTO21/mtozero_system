@@ -565,6 +565,9 @@ service cloud.firestore {
           || request.resource.data.saleId == resource.data.saleId)
         && (request.resource.data.status != 'delivered'
           || (request.resource.data.saleId is string && request.resource.data.saleId.size() > 0))
+        && (request.resource.data.status != 'delivered'
+          || !('reservationStatus' in resource.data)
+          || resource.data.reservationStatus == 'active')
         && (request.resource.data.status == 'cancelled'
           || !('cancelReason' in request.resource.data)
           || request.resource.data.cancelReason == resource.data.cancelReason)
