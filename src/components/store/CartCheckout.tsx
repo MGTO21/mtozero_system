@@ -59,6 +59,7 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
     return () => { active = false; };
   }, [branchId, mounted]);
   const displayItems = items.map((item) => ({ ...item, price: branchCatalog[item.productId]?.price ?? item.price }));
+  const unavailableSizes = items.filter((item) => branchCatalog[item.productId]?.sizes.some((size) => size.size === item.size && size.state === 'out'));
   const subtotal = cartSubtotal(displayItems);
   const delivery = deliveryFeeFor(config, subtotal, fulfilment);
   const total = subtotal + delivery;
@@ -293,11 +294,12 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
           ) : null}
           {!branchCatalogReady ? <p className="text-[0.82rem] text-fg-3">جاري تحميل أسعار ومخزون الفرع…</p> : null}
           {branchCatalogReady && items.some((item) => !branchCatalog[item.productId]) ? <p className="text-[0.82rem] font-bold text-bad">بعض المنتجات غير متوفرة في الفرع المختار. اختار فرعاً آخر أو احذفها من السلة.</p> : null}
+          {branchCatalogReady && unavailableSizes.length > 0 ? <p className="text-[0.82rem] font-bold text-bad">في مقاسات نفدت من الفرع المختار. احذفها أو غيّر الفرع.</p> : null}
           {!config.acceptingOrders ? (
             <p className="rounded-card bg-warn/10 px-3 py-2 text-[0.9rem] font-bold text-warn">الطلبات متوقفة مؤقتاً — تواصل معانا واتساب.</p>
           ) : null}
 
-          <Button block size="lg" loading={busy} disabled={!config.acceptingOrders || !branchCatalogReady || items.some((item) => !branchCatalog[item.productId])} onClick={() => void submit()} icon={<IconWhatsApp className="h-5 w-5" />}>
+          <Button block size="lg" loading={busy} disabled={!config.acceptingOrders || !branchCatalogReady || items.some((item) => !branchCatalog[item.productId]) || unavailableSizes.length > 0} onClick={() => void submit()} icon={<IconWhatsApp className="h-5 w-5" />}>
             أكّد الطلب
           </Button>
           <p className="text-center text-[0.78rem] text-fg-3">
