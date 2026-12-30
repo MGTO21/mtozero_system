@@ -650,6 +650,9 @@ export async function recordPayment(
     const snap = await tx.get(saleRef);
     if (!snap.exists()) throw new AppError('عملية البيع غير موجودة.');
     const sale = mapSale(snap.id, snap.data());
+    if (sale.branchId !== actor.branchId) {
+      throw new AppError('الفاتورة تابعة لفرع آخر. لا يمكن تسجيل التسديد من هذا الفرع.');
+    }
     const due = saleDue(sale);
     if (due <= 0) throw new AppError('لا يوجد مبلغ متبقٍ على هذه العملية.');
     if (amount > due) throw new AppError(`المتبقي ${due} ج فقط — أدخل مبلغاً أقل أو مساوياً.`);
@@ -711,6 +714,9 @@ export async function recordReturn(
     const saleSnap = await tx.get(saleRef);
     if (!saleSnap.exists()) throw new AppError('عملية البيع غير موجودة.');
     const fresh = mapSale(saleSnap.id, saleSnap.data());
+    if (fresh.branchId !== actor.branchId) {
+      throw new AppError('الفاتورة تابعة لفرع آخر. لا يمكن تسجيل الإرجاع من هذا الفرع.');
+    }
     const line = fresh.items[itemIndex];
     if (!line) throw new AppError('الصنف غير موجود في هذه الفاتورة.');
     if (returnQty > itemNetQty(line))
