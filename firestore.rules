@@ -433,6 +433,12 @@ service cloud.firestore {
         // Customer ownership cannot be moved to another branch after creation.
         // Missing legacy branchId is normalized to El Obeid on both sides.
         && dataBranch(request.resource.data) == dataBranch(resource.data)
+        // Only sale totals, wallet rewards/spending, and editable profile fields may change.
+        // This prevents arbitrary edits to customer ownership and referral metadata.
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
+          'totalSpent', 'totalOrders', 'lastPurchaseAt'
+        ])
         && request.resource.data.referralCode == resource.data.referralCode
         && request.resource.data.phone == resource.data.phone
         && request.resource.data.referredBy == resource.data.referredBy
