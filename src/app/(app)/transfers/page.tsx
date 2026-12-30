@@ -12,7 +12,9 @@ import { errorMessage, COL } from '@/lib/db/collections';
 import { useProducts } from '@/lib/db/products';
 import {
   approveStockTransfer,
+  cancelStockTransfer,
   receiveStockTransfer,
+  rejectStockTransfer,
   requestStockTransfer,
   shipStockTransfer,
   useStockTransfers,
@@ -82,7 +84,7 @@ export default function TransfersPage() {
     }
   }
 
-  async function runAction(id: string, action: 'approve' | 'ship' | 'receive') {
+  async function runAction(id: string, action: 'approve' | 'ship' | 'receive' | 'reject' | 'cancel') {
     setBusy(id);
     const transfer = transfers.find((row) => row.id === id);
     if (!transfer) {
@@ -97,6 +99,8 @@ export default function TransfersPage() {
     };
     try {
       if (action === 'approve') await approveStockTransfer(id, transferActor);
+      if (action === 'reject') await rejectStockTransfer(id, transferActor);
+      if (action === 'cancel') await cancelStockTransfer(id, transferActor);
       if (action === 'ship') await shipStockTransfer(id, transferActor);
       if (action === 'receive') {
         const remaining = transfer.lines
@@ -108,7 +112,7 @@ export default function TransfersPage() {
           .filter((line) => line.qty > 0);
         await receiveStockTransfer(id, newDocId(COL.stockTransferEvents), remaining, transferActor);
       }
-      toast.success(action === 'approve' ? 'تم اعتماد التحويل' : action === 'ship' ? 'تم إرسال التحويل' : 'تم تأكيد استلام الكميات');
+      toast.success(action === 'approve' ? 'تم اعتماد التحويل' : action === 'ship' ? 'تم إرسال التحويل' : action === 'receive' ? 'تم تأكيد استلام الكميات' : action === 'reject' ? 'تم رفض طلب التحويل' : 'تم إلغاء طلب التحويل');
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -218,6 +222,8 @@ export default function TransfersPage() {
           const destinationBranch = branches.find((branch) => branch.id === transfer.destinationBranchId)?.name ?? transfer.destinationBranchId;
           const isManager = branches.find((branch) => branch.id === transfer.destinationBranchId)?.managerUid === actor.uid;
           const canApprove = owner || isManager;
+          const canReject = owner || isManager;
+          const canCancel = owner || profile?.branchId === transfer.sourceBranchId;
           const canShip = owner || profile?.branchId === transfer.sourceBranchId;
           const canReceive = owner || profile?.branchId === transfer.destinationBranchId;
           return (
@@ -229,6 +235,7 @@ export default function TransfersPage() {
                 </div>
                 <span className="chip bg-sunken text-fg-2">{STATUS[transfer.status] ?? transfer.status}</span>
               </div>
+              {transfer.rejectionReason ? <p className="text-[0.76rem] text-bad">سبب الرفض: {transfer.rejectionReason}</p> : null}
               <ul className="space-y-1 border-y border-line py-2 text-[0.8rem]">
                 {transfer.lines.map((line) => (
                   <li key={line.productId + '|' + line.size}>
@@ -238,6 +245,8 @@ export default function TransfersPage() {
               </ul>
               <div className="flex flex-wrap gap-2">
                 {transfer.status === 'pending' && canApprove ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'approve')}>اعتماد التحويل</Button> : null}
+                {transfer.status === 'pending' && canReject ? <Button size="sm" variant="secondary" disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'reject')}>رفض الطلب</Button> : null}
+                {(transfer.status === 'pending' || transfer.status === 'approved') && canCancel ? <Button size="sm" variant="ghost" disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'cancel')}>إلغاء الطلب</Button> : null}
                 {transfer.status === 'approved' && canShip ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'ship')}>تأكيد الإرسال</Button> : null}
                 {(transfer.status === 'shipped' || transfer.status === 'partially_received') && canReceive ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== '' || transfer.lines.every((line) => line.receivedQty >= line.shippedQty)} onClick={() => void runAction(transfer.id, 'receive')}>تأكيد استلام المتبقي</Button> : null}
               </div>
