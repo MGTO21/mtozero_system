@@ -98,8 +98,8 @@ export function useBranchInventory(branchId: BranchId | null) {
 /**
  * Branch-scoped atomic stock mutation. The inventory document and its permanent
  * receipt are committed together, so retries cannot apply a movement twice.
- * This is a foundation API; legacy sales/receiving screens are not switched
- * until their complete workflows are migrated together.
+ * Branch sales, returns, physical counts, and shipment receiving now use this
+ * transaction boundary; legacy El Obeid operations remain on products.
  */
 export async function applyBranchInventoryOperation(
   branchId: BranchId,
