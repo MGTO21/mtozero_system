@@ -210,14 +210,14 @@ export function adjustmentLines(
 }
 
 export async function applyAdjust(opId: string, op: AdjustOp, actor: { uid: string; name: string }) {
-  const applied = await shiftProduct(
+  await shiftProduct(
     opId,
     op.productId,
     op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
     actor.uid,
   );
-  // Re-issue the same audit write on replay. If the stock transaction
-  // committed but the best-effort activity write failed, the retry repairs it.
+  // Re-issue the deterministic best-effort audit write on replay; it is not
+  // part of the stock transaction and does not guarantee durable audit repair.
   const summary = op.lines
     .map((l) => (l.remove ? `حذف مقاس ${l.size}` : `${l.size}: ${l.delta > 0 ? '+' : ''}${l.delta}`))
     .join('، ');
