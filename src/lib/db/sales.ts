@@ -450,7 +450,7 @@ export async function recordSale(
   let total = 0;
   // A holder rather than a plain variable: TypeScript does not follow writes made
   // inside the transaction callback.
-  const pendingCard: { value: { phone: string; fields: Parameters<typeof publishCard>[1] } | null } = { value: null };
+  const pendingCard: { value: { phone: string; branchId: BranchId; fields: Parameters<typeof publishCard>[1] } | null } = { value: null };
 
   // Group by product so each document is read and written exactly once.
   const byProduct = new Map<string, SaleLine[]>();
@@ -593,6 +593,7 @@ export async function recordSale(
       // a card that cannot be written must not cost the shop the sale.
       pendingCard.value = {
         phone: String(customer.phone ?? ''),
+        branchId: (customer.branchId as BranchId | undefined) ?? actor.branchId,
         fields: {
           name: String(customer.name ?? ''),
           referralCode: String(customer.referralCode ?? ''),
@@ -616,7 +617,7 @@ export async function recordSale(
     return { left, alreadyApplied: false };
   });
 
-  if (pendingCard.value) publishCard(pendingCard.value.phone, pendingCard.value.fields);
+  if (pendingCard.value) publishCard(pendingCard.value.phone, pendingCard.value.fields, pendingCard.value.branchId);
 
   if (!result.alreadyApplied) {
     const units = lines.reduce((sum, l) => sum + l.qty, 0);
