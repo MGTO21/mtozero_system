@@ -281,7 +281,7 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - شاشة `/sales` تعرض للموظف سجلات فرعه فقط؛ السجلات القديمة بلا `branchId` تعامل كالأبيض عبر `mapSale`.
 - شاشة `/expenses` تعرض للموظف مصروفات فرعه فقط.
 - شاشة `/debts` تعرض للموظف الديون التابعة لفرعه فقط.
-- لوحة `/dashboard` تحسب مؤشرات المبيعات والديون والمصروفات للموظف من فرعه فقط؛ بيانات المنتجات/المخزون ما زالت من المسار المركزي القديم حتى اكتمال cutover المخزون.
+- لوحة `/dashboard` تحسب مؤشرات المبيعات والديون والمصروفات للموظف من فرعه فقط؛ شاشة البيع تستخدم branchProducts وinventory للفروع غير البيضاء، بينما بعض مؤشرات المخزون العامة ما زالت من المسار المركزي القديم.
 - شاشة `/customers` تعرض عملاء الفرع، وتعرض الإحالات العالمية التي يكون أحد طرفيها من الفرع؛ إرسال العرض الجماعي يأخذ القائمة المرئية فقط.
 - شاشة `/close` تحسب المبيعات والتسديدات والمرتجعات والمصروفات من فرع الموظف فقط.
 - المالك ما زال يرى العرض المجمع في هذه الشاشات؛ لا يوجد بعد محدد سياق فرع للمالك.
@@ -314,16 +314,19 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 
 - `useSyncDriver` يستقبل `branchId: null` للمالك المركزي، ويطلب مزامنة Outbox لكل فرع نشط من `branches`؛ الموظف يزامن فرعه فقط.
 - كل عنصر Outbox يحتفظ بـ `branchId` الأصلي، ولا يجوز إعادة تعيينه عند تبديل سياق الواجهة.
-- هذا لا يعني اكتمال تحويل البيع والمخزون إلى مخزون الفروع؛ مسار البيع الحالي ما زال يعتمد `products` المشترك حتى cutover منفصل ومختبر.
+- البيع والمرتجعات للفروع غير البيضاء يقرآن ويكتبان inventory وbranchProducts داخل معاملات ذرية مع إيصالات دائمة؛ الأبيض ما زال على products القديم. الاستلام والجرد والتعديل عبر المسارات القديمة ما زالت محمية ومقفلة للفروع الجديدة.
 
-## Multi-branch sales safety gate
+## Branch-scoped sales and returns
 
-The legacy sale UI and transaction still read and decrement the shared products collection. Until a complete branch-scoped sale cutover is implemented, submitSale and recordSale explicitly reject non-El Obeid actors. Do not remove this guard just to enable another branch: first wire branch pricing, branch inventory FIFO, returns, offline queue replay, and all sale-related reads/writes together, then verify with automated tests and Firestore Emulator. The outbox `execute` sale case must also reject a non-El Obeid actor before `ensureCustomer`; this prevents stale queued operations from creating or resolving customer records as a side effect before `recordSale` rejects them.
+- For non-El Obeid branches, the sale screen builds sellable products from central product identity plus that branch's `branchProducts` price/availability and `inventory` sizes/lots. El Obeid continues using the legacy `products` path until its stock migration.
+- `recordSale` reads branch price and inventory inside the Firestore transaction, consumes FIFO from the selected branch, writes the sale, updates `appliedOps`, and writes one durable `stockOperationReceipts` receipt per product in the same transaction. The branch list price is authoritative; a lower counter price is allowed, a higher price is rejected.
+- `recordReturn` restores the consumed original lots to the sale's branch inventory and writes its durable receipt in the same transaction. El Obeid returns continue to restore legacy products.
+- Offline sale and return entries preserve their original branchId and replay through the same branch-aware transaction. A sale document or return document with the same operation id makes a retry a no-op.
+- The receipt rules allow operation types `sale` and `return` only when the after-state inventory contains the operation id. Do not remove receipts or `appliedOps`.
+- Legacy receive, stock count, and stock adjustment still mutate shared `products`. Keep non-El Obeid guards at both the Outbox boundary and the exported data-service boundary (`applyReceive`, `applyCount`, `applyAdjust`) until their screens and transactions are moved to branch inventory.
+- No Firebase Emulator run has yet verified these transactions or rules. Do not claim production readiness; test cases 32–35 in `docs/TESTING.md` are required.
 
-
-Legacy stock receive, stock count, stock adjustment, and return paths also still mutate the shared `products` collection. Keep non-El Obeid guards at both the Outbox boundary and the exported data-service boundary (`applyReceive`, `applyCount`, `applyAdjust`, `recordReturn`) until each flow is converted to branch inventory.
-
-- `/branch-inventory` شاشة مالك لإدارة كميات كل فرع عبر `useBranchInventory` و`adjustBranchInventory`. الزيادة تنشئ دفعة يدوية بتكلفتها، والنقص يخصم من دفعات الفرع. هذه الشاشة لا تعني أن البيع أو الاستلام أو الجرد أو المرتجعات انتقلت إلى النموذج الفرعي؛ اختبر الحالة 36، ولا تنفذ ترحيلاً تلقائياً من المنتجات القديمة.
+- `/branch-inventory` is an owner-only manual quantity editor using `adjustBranchInventory`. Increases create a new manual lot at the entered unit cost; decreases remove quantity from that branch's lots. It does not yet migrate old El Obeid stock or replace shipment receiving and stock-count workflows. Test case 36.
 
 ### هوية العميل وبطاقته العامة عبر الفروع
 
