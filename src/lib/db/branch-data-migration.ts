@@ -38,6 +38,11 @@ export interface BranchDataMigrationPreview {
   referralsBranchMismatch: number;
   transfersInvalidBranchReferences: number;
   transferEventsInvalidBranchReferences: number;
+  inventoryIdentityMismatches: number;
+  inventoryMissingProducts: number;
+  inventoryLotQuantityMismatches: number;
+  branchProductIdentityMismatches: number;
+  branchProductsMissingProducts: number;
 }
 
 function branchOf(raw: Record<string, unknown>): string {
@@ -67,7 +72,7 @@ export async function previewBranchDataMigration(
   }
 
   const firestore = db();
-  const [branchSnap, customerSnap, saleSnap, paymentSnap, returnSnap, expenseSnap, referralSnap, shipmentSnap, stockCountSnap, orderSnap, inventorySnap, branchProductSnap, transferSnap, transferEventSnap] = await Promise.all([
+  const [branchSnap, customerSnap, saleSnap, paymentSnap, returnSnap, expenseSnap, referralSnap, shipmentSnap, stockCountSnap, orderSnap, inventorySnap, branchProductSnap, transferSnap, transferEventSnap, productSnap] = await Promise.all([
     getDocs(collection(firestore, COL.branches)),
     getDocs(collection(firestore, COL.customers)),
     getDocs(collection(firestore, COL.sales)),
@@ -82,6 +87,7 @@ export async function previewBranchDataMigration(
     getDocs(collection(firestore, COL.branchProducts)),
     getDocs(collection(firestore, COL.stockTransfers)),
     getDocs(collection(firestore, COL.stockTransferEvents)),
+    getDocs(collection(firestore, COL.products)),
   ]);
 
   const branches: BranchRecord[] = branchSnap.docs.map((doc) => ({
@@ -154,6 +160,12 @@ export async function previewBranchDataMigration(
   let referralsBranchMismatch = 0;
   let transfersInvalidBranchReferences = 0;
   let transferEventsInvalidBranchReferences = 0;
+  let inventoryIdentityMismatches = 0;
+  let inventoryMissingProducts = 0;
+  let inventoryLotQuantityMismatches = 0;
+  let branchProductIdentityMismatches = 0;
+  let branchProductsMissingProducts = 0;
+  const productIds = new Set(productSnap.docs.map((doc) => doc.id));
   for (const doc of referralSnap.docs) {
     const raw = doc.data();
     const referrerId = String(raw.referrerId ?? '');
@@ -167,6 +179,47 @@ export async function previewBranchDataMigration(
       || (referredBranch && raw.referredBranchId && raw.referredBranchId !== referredBranch)) {
       referralsBranchMismatch++;
     }
+  }
+
+  for (const doc of inventorySnap.docs) {
+    const raw = doc.data();
+    const branchId = String(raw.branchId ?? '');
+    const productId = String(raw.productId ?? '');
+    if (!knownBranches.has(branchId) || !productId || doc.id !== branchId + '__' + productId) {
+      inventoryIdentityMismatches++;
+    }
+    if (productId && !productIds.has(productId)) inventoryMissingProducts++;
+    if (Array.isArray(raw.sizes)) {
+      for (const sizeRow of raw.sizes) {
+        if (!sizeRow || typeof sizeRow !== 'object' || Array.isArray(sizeRow)) {
+          inventoryLotQuantityMismatches++;
+          continue;
+        }
+        const row = sizeRow as Record<string, unknown>;
+        if (Array.isArray(row.lots)) {
+          const lotQty = row.lots.reduce((sum, lot) => {
+            if (!lot || typeof lot !== 'object') return sum;
+            const qty = Number((lot as Record<string, unknown>).qty);
+            return sum + (Number.isFinite(qty) ? qty : 0);
+          }, 0);
+          if (!Number.isInteger(Number(row.qty)) || Number(row.qty) !== lotQty) {
+            inventoryLotQuantityMismatches++;
+          }
+        }
+      }
+    } else {
+      inventoryLotQuantityMismatches++;
+    }
+  }
+
+  for (const doc of branchProductSnap.docs) {
+    const raw = doc.data();
+    const branchId = String(raw.branchId ?? '');
+    const productId = String(raw.productId ?? '');
+    if (!knownBranches.has(branchId) || !productId || doc.id !== branchId + '__' + productId) {
+      branchProductIdentityMismatches++;
+    }
+    if (productId && !productIds.has(productId)) branchProductsMissingProducts++;
   }
 
   for (const doc of transferSnap.docs) {
@@ -215,5 +268,10 @@ export async function previewBranchDataMigration(
     referralsBranchMismatch,
     transfersInvalidBranchReferences,
     transferEventsInvalidBranchReferences,
+    inventoryIdentityMismatches,
+    inventoryMissingProducts,
+    inventoryLotQuantityMismatches,
+    branchProductIdentityMismatches,
+    branchProductsMissingProducts,
   };
 }
