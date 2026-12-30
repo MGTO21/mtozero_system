@@ -3,6 +3,7 @@
 import {
   collection,
   doc,
+  getDoc,
   orderBy,
   query,
   serverTimestamp,
@@ -209,6 +210,13 @@ export async function applyReceive(
   op: ReceiveOp,
   actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<{ received: number }> {
+  const shipmentSnap = await getDoc(doc(db(), COL.shipments, op.shipmentId));
+  if (!shipmentSnap.exists()) throw new AppError('الشحنة المرتبطة بالاستلام غير موجودة.');
+  const shipmentBranchId = (shipmentSnap.data().branchId as BranchId) ?? 'elobeid';
+  if (shipmentBranchId !== actor.branchId) {
+    throw new AppError('لا يمكن استلام شحنة تابعة لفرع آخر.');
+  }
+
   const byProduct = new Map<string, ReceiveLine[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
