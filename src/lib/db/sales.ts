@@ -193,19 +193,18 @@ function mergeById<T extends { id: string; createdAt: Timestamp | null }>(server
 
 /* ---------- queries ---------- */
 
-export function useSalesBetween(from: Date | null, to: Date | null, branchId?: BranchId | null) {
+export function useSalesBetween(from: Date | null, to: Date | null) {
   const state = useLiveQuery<Sale>(
     () => {
       if (!from || !to) return null;
       return query(
         collection(db(), COL.sales),
-        ...(branchId ? [where('branchId', '==', branchId)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0, branchId ?? 'all'],
+    [from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapSale,
   );
   const outbox = useOutbox();
@@ -219,14 +218,10 @@ export function useSalesBetween(from: Date | null, to: Date | null, branchId?: B
 }
 
 /** Every sale still carrying a balance. Sorted client-side to avoid a composite index. */
-export function useOpenDebts(branchId?: BranchId | null) {
+export function useOpenDebts() {
   const state = useLiveQuery<Sale>(
-    () => query(
-      collection(db(), COL.sales),
-      ...(branchId ? [where('branchId', '==', branchId)] : []),
-      where('paymentStatus', 'in', ['debt', 'partial']),
-    ),
-    [branchId ?? 'all'],
+    () => query(collection(db(), COL.sales), where('paymentStatus', 'in', ['debt', 'partial'])),
+    [],
     mapSale,
   );
   const outbox = useOutbox();
@@ -244,19 +239,18 @@ export function useOpenDebts(branchId?: BranchId | null) {
  * Debt repayments in a window. These are cash that arrived today for goods sold
  * on an earlier day, so a daily close cannot be computed from sales alone.
  */
-export function usePaymentsBetween(from: Date | null, to: Date | null, branchId?: BranchId | null) {
+export function usePaymentsBetween(from: Date | null, to: Date | null) {
   const state = useLiveQuery<DebtPayment>(
     () => {
       if (!from || !to) return null;
       return query(
         collection(db(), COL.payments),
-        ...(branchId ? [where('branchId', '==', branchId)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0, branchId ?? 'all'],
+    [from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapPayment,
   );
   const outbox = useOutbox();
@@ -274,19 +268,18 @@ export function usePaymentsBetween(from: Date | null, to: Date | null, branchId?
  * cash leaving the drawer today against goods that may have been sold weeks ago —
  * invisible in both the day's sales and its debt repayments.
  */
-export function useReturnsBetween(from: Date | null, to: Date | null, branchId?: BranchId | null) {
+export function useReturnsBetween(from: Date | null, to: Date | null) {
   const state = useLiveQuery<SaleReturn>(
     () => {
       if (!from || !to) return null;
       return query(
         collection(db(), COL.returns),
-        ...(branchId ? [where('branchId', '==', branchId)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0, branchId ?? 'all'],
+    [from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapReturn,
   );
   const outbox = useOutbox();
