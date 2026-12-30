@@ -1,4 +1,4 @@
-import { adminConfigured, queryAdminDocuments } from '@/lib/social/admin';
+import { adminConfigured, queryAdminDocuments, readDocument } from '@/lib/social/admin';
 import { fetchCatalog } from '@/lib/store/server';
 
 export const runtime = 'nodejs';
@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   if (branchId !== 'elobeid' && branchId !== 'omdurman') return Response.json({ error: 'فرع غير صحيح.' }, { status: 400 });
   if (!adminConfigured()) return Response.json({ error: 'الكتالوج غير متاح حالياً.' }, { status: 503 });
   try {
-    const [catalog, products, inventories] = await Promise.all([fetchCatalog(true), queryAdminDocuments('branchProducts', 'branchId', 'EQUAL', branchId, 500), queryAdminDocuments('inventory', 'branchId', 'EQUAL', branchId, 500)]);
+    const [catalog, products, inventories] = await Promise.all([fetchCatalog(true), queryAdminDocuments('branchProducts', 'branchId', 'EQUAL', branchId, 500), branchId === 'elobeid' ? Promise.all((await fetchCatalog(true)).map(async (item) => ({ id: item.id, data: await readDocument('products', item.id) ?? {} }))) : queryAdminDocuments('inventory', 'branchId', 'EQUAL', branchId, 500)]);
     const productMap = new Map(products.map((row) => [row.data.productId, row.data]));
     const inventoryMap = new Map(inventories.map((row) => [row.data.productId, row.data]));
     const items = catalog.flatMap((item) => {
