@@ -13,6 +13,7 @@ import { cleanCustomer, deliveryFeeFor, newOrderId, type OrderRequest } from './
  */
 
 export interface OrderInput {
+  branchId: 'elobeid' | 'omdurman';
   items: OrderItem[];
   fulfilment: 'delivery' | 'pickup';
   promoCode: string;
@@ -87,6 +88,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   const id = retryOf ?? newOrderId();
   const request: OrderRequest = {
     id,
+    branchId: input.branchId,
     items: input.items.map((i) => ({ productId: i.productId, size: i.size, qty: i.qty })),
     fulfilment: input.fulfilment,
     promoCode: input.promoCode,
@@ -115,7 +117,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   const deliveryFee = deliveryFeeFor(config, subtotal, input.fulfilment);
   throw new OrderNotSentError(
     toOrder(id, {
-      branchId: 'elobeid',
+      branchId: input.branchId,
       number: invoiceNumber(id),
       status: 'new',
       items,
