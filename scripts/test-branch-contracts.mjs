@@ -15,6 +15,7 @@ const stocktake = read('../src/lib/db/stocktake.ts');
 const storeOrders = read('../src/lib/db/store.ts');
 const orderPage = read('../src/app/(app)/orders/page.tsx');
 const orderRoute = read('../src/app/api/orders/route.ts');
+const orderModel = read('../src/lib/store/order-model.ts');
 const admin = read('../src/lib/social/admin.ts');
 const indexes = JSON.parse(read('../firestore.indexes.json'));
 
@@ -204,4 +205,11 @@ test('idempotent website order retries return the persisted order snapshot', () 
   assert.match(admin, /decodeFields\(document\.fields \?\? \{\}\)/);
   assert.match(orderRoute, /if \(result === 'exists'\)[\s\S]*readDocument\('orders', body\.id\)/);
   assert.match(orderRoute, /return json\(\{[\s\S]*\.\.\.existing/);
+});
+
+test('website order pricing rejects fractional quantities and duplicate-line limit bypasses', () => {
+  assert.match(orderModel, /Number\\.isSafeInteger\\(line\\.qty\\)/);
+  assert.match(orderModel, /const quantities = new Map<string, number>\\(\\)/);
+  assert.match(orderModel, /if \\(qty > MAX_LINE_QTY\\)/);
+  assert.match(orderModel, /return normalized\\.map/);
 });

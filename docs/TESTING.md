@@ -859,3 +859,16 @@
 
 
 58. **Website order retry idempotency:** submit an order, then replay the same order ID with altered request data. The API must return the stored order snapshot (including original branch, item prices and customer details), not echo the altered retry payload. Confirm a new ID still creates a separate order.
+
+
+## 59. التحقق من كميات أصناف طلب الموقع
+
+| الحالة | المتوقع |
+|---|---|
+| إرسال كمية صحيحة صحيحة العدد من 1 إلى 20 | تقبل إذا كان المنتج والمقاس متاحين |
+| إرسال كمية عشرية مثل 1.5 | يرفض الطلب ولا يحولها بصمت إلى 1 |
+| تكرار المنتج والمقاس في أكثر من سطر ومجموع الكمية لا يتجاوز 20 | تدمج الأسطر في سطر واحد |
+| تقسيم 21 قطعة من نفس المقاس على سطرين أو أكثر | يرفض الطلب؛ لا يمكن تجاوز حد الكمية بتقسيم السطور |
+| تكرار المنتج بمقاسين مختلفين | يبقي كل مقاس كسطر مستقل |
+
+هذا تحقق خادمي قبل إنشاء المستند. لا يمثل حجزاً للمخزون؛ الحجز الذري للطلبات العامة ما زال غير منفذ.
