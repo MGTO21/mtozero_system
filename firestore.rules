@@ -111,10 +111,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    /* ---------- branch-scoped data (read-only foundation) ---------- */
-    // These collections are introduced before their write workflows. Reads are
-    // constrained to the authenticated user's assigned branch; owners remain
-    // central. Writes stay denied until branch-aware transactions are in place.
+    /* ---------- branch-scoped data ---------- */
+    // Inventory and branch price writes are enabled only within the trusted
+    // branch profile. Transfer writes are limited to explicit state transitions.
+    // Legacy sales and stock collections are not cut over by these rules.
     match /branchProducts/{branchProductId} {
       allow read: if member() && canAccessBranch(resource.data.branchId);
       allow create: if isOwner()
