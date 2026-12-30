@@ -19,6 +19,7 @@ export function mapBranch(id: string, raw: Record<string, unknown>): Branch {
     isActive: raw.isActive !== false,
     createdAt: (raw.createdAt as Branch['createdAt']) ?? null,
     createdBy: String(raw.createdBy ?? ''),
+    managerUid: (raw.managerUid as string) || null,
   };
 }
 
@@ -50,5 +51,30 @@ export async function initializeBranches(actor: { uid: string }): Promise<void> 
         createdBy: actor.uid,
       });
     });
+  });
+}
+
+
+/** Only an employee assigned to this branch may be designated as its manager. */
+export async function setBranchManager(
+  actor: { uid: string; role: string },
+  branchId: BranchId,
+  managerUid: string | null,
+): Promise<void> {
+  if (actor.role !== 'owner' || !actor.uid) throw new AppError('تعيين مدير الفرع متاح للمالك فقط.');
+  const firestore = db();
+  const branchRef = doc(firestore, COL.branches, branchId);
+  await runTransaction(firestore, async (tx) => {
+    const branchSnap = await tx.get(branchRef);
+    if (!branchSnap.exists()) throw new AppError('الفرع غير موجود.');
+    if (managerUid) {
+      const userSnap = await tx.get(doc(firestore, COL.users, managerUid));
+      if (!userSnap.exists()) throw new AppError('حساب الموظف غير موجود.');
+      const user = userSnap.data();
+      if (user.role !== 'employee' || (user.branchId ?? 'elobeid') !== branchId || user.isActive === false) {
+        throw new AppError('مدير الفرع يجب أن يكون موظفاً نشطاً تابعاً لنفس الفرع.');
+      }
+    }
+    tx.update(branchRef, { managerUid: managerUid || null });
   });
 }
