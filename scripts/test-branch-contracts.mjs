@@ -320,3 +320,16 @@ test('reservation consumption requires the matching website sale in the same tra
   assert.match(sales, /websiteOrderId: input\.reservationId/);
   assert.match(sales, /saleId: saleRef\.id/);
 });
+
+
+test('product listing and detail retain the selected branch context', () => {
+  const shop = read('../src/components/store/ShopBrowser.tsx');
+  const tile = read('../src/components/store/ProductTile.tsx');
+  const page = read('../src/app/(store)/p/[id]/page.tsx');
+  const server = read('../src/lib/store/server.ts');
+  assert.match(shop, /branchId=\$\{branchId\}/);
+  assert.match(tile, /branch=\$\{branchId\}/);
+  assert.match(page, /searchParams\?\.branch/);
+  assert.match(page, /branchProduct\.sizes/);
+  assert.match(server, /branchProducts/);
+});
