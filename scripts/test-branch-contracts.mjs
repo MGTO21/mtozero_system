@@ -340,3 +340,9 @@ test('website order API validates safe product document IDs and positive branch 
   assert.match(orderRoute, /line\.size\.trim\(\)\.length > 12/);
   assert.match(orderRoute, /price <= 0/);
 });
+
+
+test('deferred delivered reservations move their expiry cursor forward for batch fairness', () => {
+  const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
+  assert.match(cleanup, /order\?\.status === 'delivered'[\s\S]*expiresAtMs: Date\.now\(\) \+ 15 \* 60 \* 1000/);
+});
