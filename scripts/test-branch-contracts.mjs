@@ -135,8 +135,8 @@ test('stock transfer receiving validates partial quantities and preserves FIFO l
   assert.match(transfers, /receivedAt: lot\.receivedAt/);
 });
 
-test('website orders remain assigned to El Obeid until public branch checkout is implemented', () => {
-  assert.match(orderRoute, /branchId: 'elobeid'/);
+test('website orders persist the selected branch while legacy orders default to El Obeid', () => {
+  assert.match(orderRoute, /const branchId = body\.branchId/);
   assert.match(storeOrders, /branchId: \(raw\.branchId as BranchId\) \?\? 'elobeid'/);
 });
 
@@ -168,8 +168,9 @@ test('order updates are limited to valid workflow transitions and audit fields',
 test('public clients cannot bypass server-side order validation', () => {
   const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
   assert.match(orderRules, /allow create: if false/);
-  assert.match(orderRoute, /priceItems\(body\.items/);
-  assert.match(orderRoute, /createDocument\('orders', body\.id/);
+  assert.match(orderRoute, /transactDocuments\(/);
+  assert.match(orderRoute, /commercial\.sellPrice/);
+  assert.match(orderRoute, /reservedBySize/);
 });
 
 test('sale and cancellation metadata are accepted only for their matching terminal states', () => {
@@ -201,9 +202,9 @@ test('offline replay restores branch identity from the durable outbox entry when
 });
 
 test('idempotent website order retries return the persisted order snapshot', () => {
-  assert.match(admin, /export async function readDocument\(collection: string, id: string\)/);
-  assert.match(admin, /decodeFields\(document\.fields \?\? \{\}\)/);
-  assert.match(orderRoute, /if \(result === 'exists'\)[\s\S]*readDocument\('orders', body\.id\)/);
+  assert.match(admin, /export async function transactDocuments/);
+  assert.match(orderRoute, /const existing = docs\.get\(orderPath\)\?\.data/);
+  assert.match(orderRoute, /if \('existing' in saved\)/);
   assert.match(orderRoute, /return json\(\{[\s\S]*\.\.\.existing/);
 });
 
@@ -224,8 +225,8 @@ test('public order API bounds request size and rejects invalid fulfilment or lin
 
 test('website checkout requires branch and atomically reserves branch stock at branch price', () => {
   assert.match(orderRoute, /body\.branchId !== 'elobeid' && body\.branchId !== 'omdurman'/);
-  assert.match(orderRoute, /branchProducts\/\$\{branchId\}/);
-  assert.match(orderRoute, /inventory\/\$\{branchId\}/);
+  assert.match(orderRoute, /branchProducts\/\$\{branchId\}__/);
+  assert.match(orderRoute, /inventory\/\$\{branchId\}__/);
   assert.match(orderRoute, /transactDocuments\(/);
   assert.match(orderRoute, /physical - reserved < line\.qty/);
   assert.match(orderRoute, /reservedBySize/);
@@ -251,4 +252,16 @@ test('expired website reservations have an authenticated scheduled cleanup', () 
   assert.match(cleanup, /delivered \? 'consumed' : 'expired'/);
   const schedule = JSON.parse(read('../vercel.json'));
   assert.ok(schedule.crons.some((cron) => cron.path === '/api/store/reservations/expire'));
+});
+
+
+test('branch stock operations preserve reservations and cannot reduce physical stock below held units', () => {
+  assert.match(branchInventory, /current\.reservedBySize/);
+  assert.match(branchInventory, /physicalQty < reservedQty/);
+  assert.match(branchInventory, /reservedBySize,/);
+});
+
+test('expired website reservations cannot be delivered by staff after release', () => {
+  const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
+  assert.match(orderRules, /resource\.data\.reservationStatus == 'active'/);
 });
