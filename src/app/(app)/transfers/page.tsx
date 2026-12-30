@@ -200,8 +200,8 @@ export default function TransfersPage() {
             <input className="field mt-1" value={note} onChange={(event) => setNote(event.target.value)} placeholder="سبب التحويل أو تفاصيل إضافية" />
           </label>
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[0.76rem] text-fg-3">{sourceName} ← {destinationName}</p>
-            <Button loading={busy === 'create'} disabled={busy !== '' || !lines.length || source === activeDestination} onClick={() => void createRequest()}>
+            <p className="text-[0.76rem] text-fg-3">{sourceName} → {destinationName}</p>
+            <Button loading={busy === 'create'} disabled={busy !== '' || !lines.length || source === activeDestination || branchOptions.length < 2} onClick={() => void createRequest()}>
               إرسال طلب التحويل
             </Button>
           </div>
