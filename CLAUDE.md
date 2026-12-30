@@ -270,3 +270,7 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - `/branch-pricing` للمالك فقط وتدير سجلات `branchProducts`، ولا تعني أن سعر البيع الحالي أصبح branch-scoped.
 - صفحة الفريق تعيّن مدير الفرع عبر `branches.managerUid`. يجب أن يكون المستخدم موظفاً نشطاً تابعاً للفرع نفسه.
 - المالك يرى كل التحويلات، والموظف يرى طلبات فرعه فقط.
+
+
+- `receiveBranchInventory` و`adjustBranchInventory` هما مسارا الاستلام والتعديل للمخزون الجديد. كلاهما يستخدم إيصالات دائمة keyed by branch/product/op، ويحافظ على invariant `qty === sum(lots.qty)`.
+- لا تستبدل `applyReceive` أو مسارات `products` القديمة جزئياً؛ يجب أن تتم عملية cutover للشحنات والجرد والبيع والمزامنة معاً.
