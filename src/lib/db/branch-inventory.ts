@@ -5,7 +5,7 @@ import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, BranchInventory, BranchProduct, SizeStock } from '@/lib/types';
 import { AppError, COL } from './collections';
-import { markApplied, wasApplied } from './products';
+import { applyManualQty, markApplied, normalizeStoredSizes, wasApplied } from './products';
 
 /**
  * Stable document keys make the branch/product relationship unique without a
@@ -171,4 +171,51 @@ export async function saveBranchProduct(
     isAvailable: input.isAvailable,
     updatedAt: serverTimestamp(),
   });
+}
+
+
+/** Branch-scoped quantity adjustment, recorded as a replay-safe stock operation. */
+export async function adjustBranchInventory(
+  branchId: BranchId,
+  productId: string,
+  opId: string,
+  actorUid: string,
+  moves: Array<{ size: string; delta: number; costPrice: number; remove?: boolean }>,
+): Promise<boolean> {
+  if (moves.length === 0) throw new AppError('لا توجد تعديلات مخزون لحفظها.');
+  for (const move of moves) {
+    if (!move.size.trim() || !Number.isInteger(move.delta)
+      || !Number.isFinite(move.costPrice) || move.costPrice < 0) {
+      throw new AppError('بيانات تعديل المقاس أو التكلفة غير صالحة.');
+    }
+  }
+  return applyBranchInventoryOperation(
+    branchId, productId, opId, 'stock_adjust', actorUid,
+    (current) => {
+      let sizes = normalizeStoredSizes(current);
+      for (const move of moves) {
+        const index = sizes.findIndex((row) => row.size === move.size.trim());
+        const row = index < 0
+          ? { size: move.size.trim(), qty: 0, lots: [] }
+          : sizes[index]!;
+        const targetQty = row.qty + move.delta;
+        if (targetQty < 0) throw new AppError('الكمية الجديدة لا يمكن أن تكون سالبة للمقاس ' + move.size + '.');
+        const adjusted = applyManualQty(row, targetQty, move.costPrice, null);
+        if (index < 0) {
+          if (!move.remove && adjusted.qty > 0) sizes.push(adjusted);
+        } else if (move.remove && adjusted.qty === 0) {
+          sizes = sizes.filter((_, i) => i !== index);
+        } else {
+          sizes[index] = adjusted;
+        }
+      }
+      sizes.sort((a, b) => {
+        const na = Number(a.size);
+        const nb = Number(b.size);
+        if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+        return a.size.localeCompare(b.size, 'ar');
+      });
+      return { sizes };
+    },
+  );
 }
