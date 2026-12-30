@@ -9,9 +9,10 @@ import { IconCopy, IconCoupon, IconWhatsApp } from '@/components/ui/Icons';
 import { getCard, promoValueText, usePublicPromos } from '@/lib/db/promos';
 import { formatDate, money, num, whatsappNumber } from '@/lib/format';
 import { copyText } from '@/lib/invoice';
-import type { CustomerCard } from '@/lib/types';
+import type { BranchId, CustomerCard } from '@/lib/types';
 
 const PHONE_KEY = 'mtozero-card-phone';
+const BRANCH_KEY = 'mtozero-card-branch';
 
 /**
  * The customer's own page, open to anyone without signing in: their wallet
@@ -33,11 +34,12 @@ export default function CardPage() {
 function CustomerCardView() {
   const params = useSearchParams();
   const [phone, setPhone] = useState('');
+  const [branchId, setBranchId] = useState<BranchId>('elobeid');
   const [card, setCard] = useState<CustomerCard | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'found' | 'missing' | 'error'>('idle');
   const offers = usePublicPromos();
 
-  const lookup = useCallback(async (raw: string) => {
+  const lookup = useCallback(async (raw: string, selectedBranch: BranchId = branchId) => {
     const normalized = whatsappNumber(raw);
     if (!normalized || normalized.length < 12) {
       setState('missing');
@@ -46,12 +48,13 @@ function CustomerCardView() {
     }
     setState('loading');
     try {
-      const found = await getCard(normalized);
+      const found = await getCard(normalized, selectedBranch);
       setCard(found);
       setState(found ? 'found' : 'missing');
       if (found) {
         try {
           window.localStorage.setItem(PHONE_KEY, raw);
+          window.localStorage.setItem(BRANCH_KEY, selectedBranch);
         } catch {
           // Not remembered; nothing lost.
         }
@@ -59,31 +62,35 @@ function CustomerCardView() {
     } catch {
       setState('error');
     }
-  }, []);
+  }, [branchId]);
 
-  // Opened from an invoice link (?p=…) or by a returning visitor on the same phone.
+  // Invoice links carry the home branch. Returning visitors retain both phone and branch.
   useEffect(() => {
     let initial = params.get('p') ?? '';
-    if (!initial) {
+    let initialBranch: BranchId = params.get('b') === 'omdurman' ? 'omdurman' : 'elobeid';
+    if (!params.get('b')) {
       try {
-        initial = window.localStorage.getItem(PHONE_KEY) ?? '';
+        initial = initial || window.localStorage.getItem(PHONE_KEY) || '';
+        initialBranch = window.localStorage.getItem(BRANCH_KEY) === 'omdurman' ? 'omdurman' : 'elobeid';
       } catch {
-        initial = '';
+        // The public card remains usable without local storage.
       }
     }
+    setBranchId(initialBranch);
     if (initial) {
       setPhone(initial);
-      void lookup(initial);
+      void lookup(initial, initialBranch);
     }
   }, [params, lookup]);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    void lookup(phone);
+    void lookup(phone, branchId);
   }
 
+  const branchName = branchId === 'omdurman' ? 'أم درمان' : 'الأبيض';
   const shareMessage = card
-    ? `جرّب MTOZERO للأحذية والملابس في الأبيض 👟\nقول ليهم كودي ${card.code} لما تشتري.`
+    ? `جرّب MTOZERO للأحذية والملابس في ${branchName} 👟\nقول ليهم كودي ${card.code} لما تشتري.`
     : '';
 
   return (
@@ -98,6 +105,18 @@ function CustomerCardView() {
         <label className="label" htmlFor="card-phone">
           رقم هاتفك
         </label>
+        <label className="label mt-3" htmlFor="card-branch">
+          الفرع الذي تتعامل معه
+        </label>
+        <select
+          id="card-branch"
+          className="field mb-2"
+          value={branchId}
+          onChange={(event) => setBranchId(event.target.value as BranchId)}
+        >
+          <option value="elobeid">الأبيض</option>
+          <option value="omdurman">أم درمان</option>
+        </select>
         <form onSubmit={onSubmit} className="flex gap-2">
           <input
             id="card-phone"
