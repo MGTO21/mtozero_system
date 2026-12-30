@@ -57,7 +57,7 @@ export async function POST(req: Request) {
     const branchId = body.branchId;
     const grouped = new Map<string, number>();
     for (const line of body.items) {
-      if (!line || typeof line.productId !== 'string' || typeof line.size !== 'string' || !Number.isSafeInteger(line.qty) || line.qty < 1 || line.qty > 20) throw new OrderProblem('بيانات صنف في السلة غير صحيحة.');
+      if (!line || typeof line.productId !== 'string' || typeof line.size !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(line.productId.trim()) || line.size.trim().length < 1 || line.size.trim().length > 12 || !Number.isSafeInteger(line.qty) || line.qty < 1 || line.qty > 20) throw new OrderProblem('بيانات صنف في السلة غير صحيحة.');
       const key = JSON.stringify([line.productId.trim(), line.size.trim()]);
       const qty = (grouped.get(key) ?? 0) + line.qty;
       if (qty > 20) throw new OrderProblem('الكمية المطلوبة من نفس المقاس أكبر من الحد المسموح.');
@@ -87,7 +87,7 @@ export async function POST(req: Request) {
         const reserved = Math.max(0, Math.floor(Number(reservedMap[line.size] ?? 0)));
         if (!size || physical - reserved < line.qty) throw new OrderProblem(`${product.name}: مقاس ${line.size} ما متوفر بالكمية المطلوبة في الفرع المختار.`);
         const price = validCommercial ? Number(commercial.sellPrice) : legacyElObeidPrice;
-        if (!Number.isFinite(price) || price < 0) throw new OrderProblem('سعر المنتج في الفرع غير مضبوط.');
+        if (!Number.isFinite(price) || price <= 0) throw new OrderProblem('سعر المنتج في الفرع غير مضبوط.');
         return { ...line, name: product.name, price };
       });
       const subtotal = priced.reduce((sum, line) => sum + line.price * line.qty, 0);
