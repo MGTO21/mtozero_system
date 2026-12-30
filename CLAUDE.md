@@ -324,3 +324,12 @@ The legacy sale UI and transaction still read and decrement the shared products 
 Legacy stock receive, stock count, stock adjustment, and return paths also still mutate the shared `products` collection. Keep non-El Obeid guards at both the Outbox boundary and the exported data-service boundary (`applyReceive`, `applyCount`, `applyAdjust`, `recordReturn`) until each flow is converted to branch inventory.
 
 - `/branch-inventory` شاشة مالك لإدارة كميات كل فرع عبر `useBranchInventory` و`adjustBranchInventory`. الزيادة تنشئ دفعة يدوية بتكلفتها، والنقص يخصم من دفعات الفرع. هذه الشاشة لا تعني أن البيع أو الاستلام أو الجرد أو المرتجعات انتقلت إلى النموذج الفرعي؛ اختبر الحالة 36، ولا تنفذ ترحيلاً تلقائياً من المنتجات القديمة.
+
+### هوية العميل وبطاقته العامة عبر الفروع
+
+- رقم الهاتف فريد داخل الفرع فقط؛ يسمح بوجود سجل عميل مستقل بنفس الرقم في فرع آخر.
+- `findCustomerByPhone` يحدد الفرع، بينما `findCustomerByCode` عالمي حتى تعمل الإحالة بين الفروع.
+- بطاقات الأبيض القديمة تبقى `cards/{phone}`، وبطاقات الفروع الأخرى تستخدم `cards/{branchId}__{phone}`. `getCard` و`publishCard` و`publishAllCards` يجب أن تحمل branchId، وروابط `/card` تمرره في معامل `b`.
+- عند نقل البطاقات القديمة للفروع الأخرى، شغّل «تجهيز بطاقات العملاء» من حساب المالك. لا تحذف المفاتيح القديمة تلقائياً.
+- أكواد الإحالة للفروع الجديدة تتضمن وسم الفرع، لكن الإحالة نفسها تظل عالمية وغير مقيدة بتطابق الفرعين.
+- راجع الحالة 37 في `docs/TESTING.md`.
