@@ -169,8 +169,11 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
   if (firstError) throw firstError;
 
   const { shortage, surplus } = varianceValue(op.lines);
-  await settle(
-    setDoc(doc(db(), COL.stockCounts, opId), {
+  const countRef = doc(db(), COL.stockCounts, opId);
+  const created = await runTransaction(db(), async (tx) => {
+    const existing = await tx.get(countRef);
+    if (existing.exists()) return false;
+    tx.set(countRef, {
       note: op.note.trim() || null,
       lines: op.lines,
       shortageValue: shortage,
@@ -178,14 +181,18 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
       countedBy: actor.uid,
       countedByName: actor.name,
       createdAt: Timestamp.fromMillis(at),
-    }),
-  );
+    });
+    return true;
+  });
 
-  await logActivity(
-    actor,
-    'stock_count',
-    `جرد ${op.lines.length} مقاس — نقص بقيمة ${Math.round(shortage)} ج وزيادة ${Math.round(surplus)} ج`,
-  );
+  if (created) {
+    await logActivity(
+      actor,
+      'stock_count',
+      `جرد ${op.lines.length} مقاس — نقص بقيمة ${Math.round(shortage)} ج وزيادة ${Math.round(surplus)} ج`,
+      `stock_count_${opId}`,
+    );
+  }
 }
 
 /**
