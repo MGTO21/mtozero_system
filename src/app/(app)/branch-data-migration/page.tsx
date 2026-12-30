@@ -61,7 +61,7 @@ export default function BranchDataMigrationPage() {
     <>
       <PageHeader
         title="فحص جاهزية بيانات الفروع"
-        subtitle="مراجعة المبيعات والعملاء والديون قبل عزل قواعد البيانات — قراءة فقط"
+        subtitle="مراجعة العملاء والدفاتر المالية والإحالات قبل عزل القراءة — قراءة فقط"
         action={
           <Button variant="ink" size="sm" loading={loading} icon={<IconSync className="h-4 w-4" />} onClick={() => void runPreview()}>
             فحص البيانات
