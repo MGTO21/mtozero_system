@@ -359,3 +359,5 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Shipment, shipment-group, and stock-count history hooks now also add a branch filter for non-El Obeid employees and wait for the authenticated profile. El Obeid and owner views remain broad until legacy backfill and query migration are complete.
 
 - سجل الإحالات للموظف في الفروع الجديدة يستعلم بفرعه كـ referrerBranchId أو referredBranchId، لذلك تبقى الإحالات العابرة للفروع مرئية للطرفين دون تحميل السجل العالمي كله. المالك والأبيض يبقيان على القراءة الشاملة حتى اكتمال ترحيل legacy.
+
+- Shipment code generation uses the full branch prefix outside El Obeid; this keeps codes unique across branch-local shipment history queries while preserving existing El Obeid codes.

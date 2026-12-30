@@ -91,9 +91,12 @@ export function useShipmentGroups() {
  * since the shipments query orders by `arrivedAt` and so omits any document missing
  * that field.
  */
-function nextCode(existing: Shipment[], arrivedAt: Date): string {
+function nextCode(existing: Shipment[], arrivedAt: Date, branchId: BranchId): string {
   const year = arrivedAt.getFullYear();
-  const prefix = `SH-${year}-`;
+  // Preserve El Obeid's existing codes; other branches receive a stable prefix
+  // so their locally scoped history cannot generate a duplicate shop-wide code.
+  const branchPrefix = branchId === 'elobeid' ? '' : `${branchId.toUpperCase()}-`;
+  const prefix = `SH-${branchPrefix}${year}-`;
   const highest = existing
     .filter((s) => s.code.startsWith(prefix))
     .reduce((max, s) => Math.max(max, Number(s.code.slice(prefix.length)) || 0), 0);
@@ -108,7 +111,7 @@ export async function createShipment(
   if (!input.name.trim()) throw new AppError('اسم الشحنة مطلوب.');
   if (input.extraCost < 0) throw new AppError('تكاليف الشحن لا يمكن أن تكون سالبة.');
 
-  const code = nextCode(existing, input.arrivedAt);
+  const code = nextCode(existing, input.arrivedAt, actor.branchId);
   const created = doc(collection(db(), COL.shipments));
   await settle(setDoc(created, {
     code,

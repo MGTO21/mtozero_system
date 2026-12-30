@@ -107,3 +107,9 @@ test('referral history remains cross-branch but is scoped to either involved bra
   const referralIndexes = indexes.indexes.filter((index) => index.collectionGroup === 'referrals');
   assert.equal(referralIndexes.length, 2);
 });
+
+test('branch-local shipment history uses branch-prefixed shipment codes', () => {
+  assert.match(shipments, /function nextCode\\(existing: Shipment\\[\\], arrivedAt: Date, branchId: BranchId\\)/);
+  assert.match(shipments, /branchId === 'elobeid' \\? '' : `\\$\\{branchId\\.toUpperCase\\(\\)\\}-`/);
+  assert.match(shipments, /nextCode\\(existing, input\\.arrivedAt, actor\\.branchId\\)/);
+});
