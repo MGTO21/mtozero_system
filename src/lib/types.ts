@@ -761,6 +761,7 @@ export interface StockCountLine {
  */
 export interface StockCount {
   id: string;
+  branchId: BranchId;
   note?: string;
   lines: StockCountLine[];
   /** Value of what was missing, at cost. */
