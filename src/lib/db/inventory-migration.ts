@@ -101,9 +101,31 @@ function compareExisting(
       issues.push('invalid_target_size_row');
       continue;
     }
-    const size = (row as Record<string, unknown>).size as string;
+    const targetRow = row as Record<string, unknown>;
+    const size = targetRow.size as string;
     if (actualBySize.has(size)) issues.push(`duplicate_target_size:${size}`);
-    actualBySize.set(size, row as Record<string, unknown>);
+    actualBySize.set(size, targetRow);
+    if (!Number.isFinite(Number(targetRow.qty)) || Number(targetRow.qty) < 0 || !Number.isInteger(Number(targetRow.qty))) {
+      issues.push(`invalid_target_quantity:${size}`);
+    }
+    if (targetRow.lots !== undefined && !Array.isArray(targetRow.lots)) {
+      issues.push(`invalid_target_lots:${size}`);
+    } else if (Array.isArray(targetRow.lots)) {
+      targetRow.lots.forEach((lot, index) => {
+        if (!lot || typeof lot !== 'object') {
+          issues.push(`invalid_target_lot:${size}:${index}`);
+          return;
+        }
+        const value = lot as Record<string, unknown>;
+        const validQty = Number.isFinite(Number(value.qty)) && Number(value.qty) > 0 && Number.isInteger(Number(value.qty));
+        const validCost = Number.isFinite(Number(value.costPrice)) && Number(value.costPrice) >= 0;
+        const validReceivedAt = Number.isFinite(Number(value.receivedAt)) && Number(value.receivedAt) >= 0;
+        const validShipment = value.shipmentId === null || typeof value.shipmentId === 'string';
+        if (!validQty || !validCost || !validReceivedAt || !validShipment) {
+          issues.push(`invalid_target_lot:${size}:${index}`);
+        }
+      });
+    }
   }
 
   const expectedBySize = new Map(expected.map((row) => [row.size, row]));
@@ -171,9 +193,31 @@ export async function previewElobeidInventoryMigration(
         sourceIssues.push('invalid_legacy_size_row');
         continue;
       }
-      const size = (row as Record<string, unknown>).size as string;
+      const sourceRow = row as Record<string, unknown>;
+      const size = sourceRow.size as string;
       if (seenSizes.has(size)) sourceIssues.push(`duplicate_legacy_size:${size}`);
       seenSizes.add(size);
+      if (!Number.isFinite(Number(sourceRow.qty)) || Number(sourceRow.qty) < 0 || !Number.isInteger(Number(sourceRow.qty))) {
+        sourceIssues.push(`invalid_legacy_quantity:${size}`);
+      }
+      if (sourceRow.lots !== undefined && !Array.isArray(sourceRow.lots)) {
+        sourceIssues.push(`invalid_legacy_lots:${size}`);
+      } else if (Array.isArray(sourceRow.lots)) {
+        sourceRow.lots.forEach((lot, index) => {
+          if (!lot || typeof lot !== 'object') {
+            sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
+            return;
+          }
+          const value = lot as Record<string, unknown>;
+          const validQty = Number.isFinite(Number(value.qty)) && Number(value.qty) > 0 && Number.isInteger(Number(value.qty));
+          const validCost = Number.isFinite(Number(value.costPrice)) && Number(value.costPrice) >= 0;
+          const validReceivedAt = Number.isFinite(Number(value.receivedAt)) && Number(value.receivedAt) >= 0;
+          const validShipment = value.shipmentId === null || typeof value.shipmentId === 'string';
+          if (!validQty || !validCost || !validReceivedAt || !validShipment) {
+            sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
+          }
+        });
+      }
     }
     const targetId = branchInventoryId('elobeid', snapshot.id);
     const target = targets.get(targetId);
