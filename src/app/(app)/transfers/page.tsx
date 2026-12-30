@@ -50,6 +50,8 @@ export default function TransfersPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
 
+  const branchOptions = useMemo(() => branches.filter((branch) => branch.isActive), [branches]);
+
   const selectedInventory = inventory.find((row) => row.productId === productId);
   const selectedProduct = products.find((row) => row.id === productId);
   const availableSizes = selectedInventory?.sizes ?? [];
@@ -115,7 +117,6 @@ export default function TransfersPage() {
   }
 
   const canRequest = owner || Boolean(profile?.branchId);
-  const branchOptions = useMemo(() => branches.filter((branch) => branch.isActive), [branches]);
 
   return (
     <>
