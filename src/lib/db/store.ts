@@ -491,6 +491,7 @@ export async function deliverOrder(
       channel: 'website',
       note: `طلب الموقع ${order.number}${order.deliveryFee > 0 ? ` — رسوم توصيل ${order.deliveryFee} ج` : ''}`,
       referralReward: payment.referralReward,
+      reservationId: order.id,
     },
     saleActor,
   );
