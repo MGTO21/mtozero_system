@@ -112,6 +112,14 @@ function compareExisting(
     if (!Array.isArray(targetRow.lots)) {
       issues.push(`invalid_target_lots:${size}`);
     } else {
+      const targetLotQty = targetRow.lots.reduce((sum, lot) => {
+        if (!lot || typeof lot !== 'object') return sum;
+        const qty = (lot as Record<string, unknown>).qty;
+        return typeof qty === 'number' && Number.isFinite(qty) ? sum + qty : sum;
+      }, 0);
+      if (typeof targetRow.qty === 'number' && targetLotQty !== targetRow.qty) {
+        issues.push(`target_quantity_lot_mismatch:${size}`);
+      }
       targetRow.lots.forEach((lot, index) => {
         if (!lot || typeof lot !== 'object') {
           issues.push(`invalid_target_lot:${size}:${index}`);
@@ -207,6 +215,14 @@ export async function previewElobeidInventoryMigration(
       if (sourceRow.lots !== undefined && !Array.isArray(sourceRow.lots)) {
         sourceIssues.push(`invalid_legacy_lots:${size}`);
       } else if (Array.isArray(sourceRow.lots)) {
+        const sourceLotQty = sourceRow.lots.reduce((sum, lot) => {
+          if (!lot || typeof lot !== 'object') return sum;
+          const qty = (lot as Record<string, unknown>).qty;
+          return typeof qty === 'number' && Number.isFinite(qty) ? sum + qty : sum;
+        }, 0);
+        if (typeof sourceRow.qty === 'number' && sourceLotQty !== sourceRow.qty) {
+          sourceIssues.push(`legacy_quantity_lot_mismatch:${size}`);
+        }
         sourceRow.lots.forEach((lot, index) => {
           if (!lot || typeof lot !== 'object') {
             sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
