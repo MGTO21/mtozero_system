@@ -9,7 +9,7 @@ import { ErrorBlock, SkeletonRows } from '@/components/ui/Feedback';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useBranches } from '@/lib/db/branches';
 import { useBranchInventory } from '@/lib/db/branch-inventory';
-import { AppError, errorMessage, COL } from '@/lib/db/collections';
+import { AppError, errorMessage } from '@/lib/db/collections';
 import { useProducts } from '@/lib/db/products';
 import {
   approveStockTransfer,
@@ -20,7 +20,6 @@ import {
   shipStockTransfer,
   useStockTransfers,
 } from '@/lib/db/stock-transfers';
-import { newDocId } from '@/lib/offline/outbox';
 import type { BranchId } from '@/lib/types';
 
 const STATUS: Record<string, string> = {
