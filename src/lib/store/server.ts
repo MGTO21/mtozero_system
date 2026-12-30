@@ -1,4 +1,5 @@
 import { mapCatalog, mapCategories, mapStoreConfig } from '@/lib/store/model';
+import { adminConfigured, readDocument } from '@/lib/social/admin';
 import { DEFAULT_STORE, type CatalogItem, type CategoryDef, type Promo, type StoreConfig } from '@/lib/types';
 
 /**
@@ -165,4 +166,26 @@ export async function fetchLogo(fresh = false): Promise<{ data: string; hash: st
 /** The owner's categories (the two built-ins at least). */
 export async function fetchCategories(): Promise<CategoryDef[]> {
   return mapCategories(await getDoc('storefront/categories'));
+}
+
+
+/** Branch-aware price and available sizes for one public product page. */
+export async function fetchBranchProduct(productId: string, branchId: 'elobeid' | 'omdurman'): Promise<{ price: number; sizes: CatalogItem['sizes'] } | null> {
+  if (!adminConfigured() || !/^[A-Za-z0-9_-]{1,64}$/.test(productId)) return null;
+  const inventoryPath = branchId === 'elobeid' ? productId : `${branchId}__${productId}`;
+  const [commercial, inventory] = await Promise.all([
+    readDocument('branchProducts', `${branchId}__${productId}`),
+    readDocument(branchId === 'elobeid' ? 'products' : 'inventory', inventoryPath),
+  ]);
+  if (!inventory || commercial?.isAvailable === false) return null;
+  if (branchId !== 'elobeid' && (!commercial || inventory.branchId !== branchId)) return null;
+  const price = Number(commercial?.sellPrice ?? (branchId === 'elobeid' ? inventory.sellPrice : NaN));
+  if (!Number.isFinite(price) || price < 0) return null;
+  const reserved = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
+  const sizes = (Array.isArray(inventory.sizes) ? inventory.sizes : []).map((raw) => {
+    const size = raw as Record<string, unknown>;
+    const available = Math.max(0, Math.floor(Number(size.qty ?? 0)) - Math.max(0, Math.floor(Number(reserved[String(size.size)] ?? 0))));
+    return { size: String(size.size ?? ''), state: available <= 0 ? 'out' as const : available === 1 ? 'last' as const : 'in' as const };
+  });
+  return { price, sizes };
 }
