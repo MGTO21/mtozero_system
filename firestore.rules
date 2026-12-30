@@ -110,7 +110,23 @@ service cloud.firestore {
     // central. Writes stay denied until branch-aware transactions are in place.
     match /branchProducts/{branchProductId} {
       allow read: if member() && canAccessBranch(resource.data.branchId);
-      allow create, update, delete: if false;
+      allow create: if isOwner()
+        && request.resource.data.branchId is string
+        && request.resource.data.productId is string
+        && request.resource.data.sellPrice is number
+        && request.resource.data.sellPrice >= 0
+        && request.resource.data.lowStockThreshold is int
+        && request.resource.data.lowStockThreshold >= 0
+        && request.resource.data.isAvailable is bool;
+      allow update: if isOwner()
+        && request.resource.data.branchId == resource.data.branchId
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.sellPrice is number
+        && request.resource.data.sellPrice >= 0
+        && request.resource.data.lowStockThreshold is int
+        && request.resource.data.lowStockThreshold >= 0
+        && request.resource.data.isAvailable is bool;
+      allow delete: if false;
     }
 
     match /inventory/{inventoryId} {
