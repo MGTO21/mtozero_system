@@ -333,3 +333,10 @@ test('product listing and detail retain the selected branch context', () => {
   assert.match(page, /branchProduct\.sizes/);
   assert.match(server, /branchProducts/);
 });
+
+
+test('website order API validates safe product document IDs and positive branch prices', () => {
+  assert.match(orderRoute, /A-Za-z0-9_-\{1,64\}/);
+  assert.match(orderRoute, /line\.size\.trim\(\)\.length > 12/);
+  assert.match(orderRoute, /price <= 0/);
+});
