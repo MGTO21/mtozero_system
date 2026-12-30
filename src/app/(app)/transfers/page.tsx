@@ -51,6 +51,7 @@ export default function TransfersPage() {
   const [lines, setLines] = useState<Array<{ productId: string; productName: string; size: string; qty: number }>>([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
+  const [receiveQuantities, setReceiveQuantities] = useState<Record<string, Record<string, string>>>({});
 
   const branchOptions = useMemo(() => branches.filter((branch) => branch.isActive), [branches]);
 
@@ -104,13 +105,21 @@ export default function TransfersPage() {
       if (action === 'ship') await shipStockTransfer(id, transferActor);
       if (action === 'receive') {
         const remaining = transfer.lines
-          .map((line) => ({
-            productId: line.productId,
-            size: line.size,
-            qty: line.shippedQty - line.receivedQty,
-          }))
+          .map((line) => {
+            const key = line.productId + '|' + line.size;
+            const max = line.shippedQty - line.receivedQty;
+            return {
+              productId: line.productId,
+              size: line.size,
+              qty: Number(receiveQuantities[id]?.[key] ?? max),
+            };
+          })
           .filter((line) => line.qty > 0);
+        if (remaining.some((line) => !Number.isInteger(line.qty)) || remaining.length === 0) {
+          throw new Error('أدخل كمية استلام صحيحة واحدة على الأقل.');
+        }
         await receiveStockTransfer(id, newDocId(COL.stockTransferEvents), remaining, transferActor);
+        setReceiveQuantities((previous) => { const next = { ...previous }; delete next[id]; return next; });
       }
       toast.success(action === 'approve' ? 'تم اعتماد التحويل' : action === 'ship' ? 'تم إرسال التحويل' : action === 'receive' ? 'تم تأكيد استلام الكميات' : action === 'reject' ? 'تم رفض طلب التحويل' : 'تم إلغاء طلب التحويل');
     } catch (err) {
@@ -248,7 +257,33 @@ export default function TransfersPage() {
                 {transfer.status === 'pending' && canReject ? <Button size="sm" variant="secondary" disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'reject')}>رفض الطلب</Button> : null}
                 {(transfer.status === 'pending' || transfer.status === 'approved') && canCancel ? <Button size="sm" variant="ghost" disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'cancel')}>إلغاء الطلب</Button> : null}
                 {transfer.status === 'approved' && canShip ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'ship')}>تأكيد الإرسال</Button> : null}
-                {(transfer.status === 'shipped' || transfer.status === 'partially_received') && canReceive ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== '' || transfer.lines.every((line) => line.receivedQty >= line.shippedQty)} onClick={() => void runAction(transfer.id, 'receive')}>تأكيد استلام المتبقي</Button> : null}
+                {(transfer.status === 'shipped' || transfer.status === 'partially_received') && canReceive ? (
+                  <div className="w-full space-y-2 rounded-card border border-line p-3">
+                    <p className="text-[0.76rem] font-bold text-fg-2">أدخل الكمية المستلمة فعلياً لكل مقاس (يمكن الاستلام على دفعات)</p>
+                    {transfer.lines.filter((line) => line.shippedQty > line.receivedQty).map((line) => {
+                      const key = line.productId + '|' + line.size;
+                      const remaining = line.shippedQty - line.receivedQty;
+                      return (
+                        <label key={key} className="flex items-center gap-3 text-[0.8rem]">
+                          <span className="min-w-0 flex-1">{line.productName} — {line.size} (متبقي {remaining})</span>
+                          <input
+                            className="field w-24"
+                            type="number"
+                            min="0"
+                            max={remaining}
+                            step="1"
+                            value={receiveQuantities[transfer.id]?.[key] ?? String(remaining)}
+                            onChange={(event) => setReceiveQuantities((previous) => ({
+                              ...previous,
+                              [transfer.id]: { ...(previous[transfer.id] ?? {}), [key]: event.target.value },
+                            }))}
+                          />
+                        </label>
+                      );
+                    })}
+                    <Button size="sm" loading={busy === transfer.id} disabled={busy !== '' || transfer.lines.every((line) => line.receivedQty >= line.shippedQty)} onClick={() => void runAction(transfer.id, 'receive')}>تأكيد الكمية المستلمة</Button>
+                  </div>
+                ) : null}
               </div>
             </article>
           );
