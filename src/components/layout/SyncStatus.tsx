@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBranches } from '@/lib/db/branches';
 import { IconAlert, IconOffline, IconQueue, IconSync } from '@/components/ui/Icons';
 import { useOnlineStatus } from '@/lib/hooks/useFirestore';
 import { useOutbox, type OutboxEntry } from '@/lib/offline/outbox';
@@ -35,10 +36,16 @@ export function useQueueSummary(uid: string | undefined): QueueSummary {
  * on a slow timer while anything is waiting — `navigator.onLine` is optimistic,
  * a phone on a weak tower says "online" and still cannot reach anything.
  */
-export function useSyncDriver(uid: string | undefined, branchId: BranchId | undefined, pendingCount: number) {
+export function useSyncDriver(uid: string | undefined, branchId: BranchId | null | undefined, pendingCount: number) {
+  const { data: branches } = useBranches();
+  const branchIds = useMemo(
+    () => branchId === null ? branches.filter((branch) => branch.isActive).map((branch) => branch.id) : branchId ? [branchId] : [],
+    [branchId, branches],
+  );
+  const branchKey = branchIds.join('|');
   useEffect(() => {
-    if (!uid || !branchId) return;
-    const kick = () => void syncOutbox(uid, branchId);
+    if (!uid || !branchKey) return;
+    const kick = () => branchIds.forEach((id) => void syncOutbox(uid, id));
     kick();
     const onVisible = () => {
       if (document.visibilityState === 'visible') kick();
@@ -49,13 +56,13 @@ export function useSyncDriver(uid: string | undefined, branchId: BranchId | unde
       window.removeEventListener('online', kick);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [uid, branchId]);
+  }, [uid, branchKey]);
 
   useEffect(() => {
-    if (!uid || !branchId || pendingCount === 0) return;
-    const timer = window.setInterval(() => void syncOutbox(uid, branchId), 20000);
+    if (!uid || !branchKey || pendingCount === 0) return;
+    const timer = window.setInterval(() => branchIds.forEach((id) => void syncOutbox(uid, id)), 20000);
     return () => window.clearInterval(timer);
-  }, [uid, branchId, pendingCount]);
+  }, [uid, branchKey, pendingCount]);
 }
 
 /**
