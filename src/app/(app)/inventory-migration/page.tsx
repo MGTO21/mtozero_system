@@ -20,11 +20,17 @@ const ISSUE_LABEL: Record<string, string> = {
   target_branch_mismatch: 'الفرع المستهدف غير مطابق',
   target_product_id_mismatch: 'معرّف المنتج المستهدف غير مطابق',
   invalid_target_size_row: 'صف مقاس مستهدف غير صالح',
+  invalid_legacy_lots: 'دفعات المنتج القديم ليست في صيغة صحيحة',
+  invalid_target_lots: 'دفعات المخزون المستهدف ليست في صيغة صحيحة',
 };
 
 function issueLabel(issue: string) {
   const exact = ISSUE_LABEL[issue];
   if (exact) return exact;
+  if (issue.startsWith('invalid_legacy_quantity:')) return `كمية قديمة غير صالحة للمقاس: ${issue.split(':').slice(1).join(':')}`;
+  if (issue.startsWith('invalid_target_quantity:')) return `كمية مستهدفة غير صالحة للمقاس: ${issue.split(':').slice(1).join(':')}`;
+  if (issue.startsWith('invalid_legacy_lot:')) return `دفعة قديمة غير صالحة: ${issue.split(':').slice(1).join(':')}`;
+  if (issue.startsWith('invalid_target_lot:')) return `دفعة مستهدفة غير صالحة: ${issue.split(':').slice(1).join(':')}`;
   if (issue.startsWith('duplicate_legacy_size:')) return `مقاس قديم مكرر: ${issue.split(':').slice(1).join(':')}`;
   if (issue.startsWith('duplicate_target_size:')) return `مقاس مستهدف مكرر: ${issue.split(':').slice(1).join(':')}`;
   if (issue.startsWith('missing_target_size:')) return `مقاس غير موجود في الهدف: ${issue.split(':').slice(1).join(':')}`;
