@@ -145,9 +145,7 @@ export async function previewElobeidInventoryMigration(
     const targetId = branchInventoryId('elobeid' as BranchId, snapshot.id);
     const target = targets.get(targetId);
     const issues = [...sourceIssues, ...(target ? compareExisting(snapshot.id, sizes, target) : [])];
-    const status = issues.length > 0
-      ? target ? 'conflict' : 'conflict'
-      : target ? 'already_migrated' : 'ready';
+    const status = issues.length > 0 ? 'conflict' : target ? 'already_migrated' : 'ready';
     return {
       productId: snapshot.id,
       productName: String(raw.name ?? snapshot.id),
