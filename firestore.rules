@@ -430,6 +430,9 @@ service cloud.firestore {
       // Anyone selling updates totals and spends credit; the referral chain and the
       // code itself are fixed at creation so credit cannot be farmed by editing.
       allow update: if member()
+        // Customer ownership cannot be moved to another branch after creation.
+        // Missing legacy branchId is normalized to El Obeid on both sides.
+        && dataBranch(request.resource.data) == dataBranch(resource.data)
         && request.resource.data.referralCode == resource.data.referralCode
         && request.resource.data.phone == resource.data.phone
         && request.resource.data.referredBy == resource.data.referredBy
