@@ -113,7 +113,7 @@ export default function TransfersPage() {
             return {
               productId: line.productId,
               size: line.size,
-              qty: Number(receiveQuantities[id]?.[key] ?? max),
+              qty: Number(receiveQuantities[id]?.[key] ?? ''),
               max,
             };
           });
@@ -292,7 +292,7 @@ export default function TransfersPage() {
                             min="0"
                             max={remaining}
                             step="1"
-                            value={receiveQuantities[transfer.id]?.[key] ?? String(remaining)}
+                            value={receiveQuantities[transfer.id]?.[key] ?? ''}
                             onChange={(event) => setReceiveQuantities((previous) => ({
                               ...previous,
                               [transfer.id]: { ...(previous[transfer.id] ?? {}), [key]: event.target.value },
