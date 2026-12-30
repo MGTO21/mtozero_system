@@ -14,14 +14,15 @@ export async function GET(req: Request) {
     const inventoryMap = new Map(inventories.map((row) => [row.data.productId, row.data]));
     const items = catalog.flatMap((item) => {
       const commercial = productMap.get(item.id), inventory = inventoryMap.get(item.id);
-      if (!commercial || commercial.isAvailable === false || !inventory) return [];
+      const effectiveCommercial = commercial ?? (branchId === 'elobeid' ? inventory : undefined);
+      if (!effectiveCommercial || effectiveCommercial.isAvailable === false || !inventory) return [];
       const reserved = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
       const sizes = (Array.isArray(inventory.sizes) ? inventory.sizes : []).map((raw) => {
         const stock = raw as Record<string, unknown>;
         const qty = Math.max(0, Math.floor(Number(stock.qty ?? 0)) - Math.max(0, Math.floor(Number(reserved[String(stock.size)] ?? 0))));
         return { size: String(stock.size ?? ''), state: qty <= 0 ? 'out' : qty === 1 ? 'last' : 'in' };
       });
-      return [{ id: item.id, price: Number(commercial.sellPrice), sizes }];
+      return [{ id: item.id, price: Number(effectiveCommercial.sellPrice ?? item.price), sizes }];
     });
     return Response.json({ branchId, items }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
