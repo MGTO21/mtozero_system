@@ -92,7 +92,7 @@ export default function ExpensesPage() {
           <div className="surface mb-3 px-4 py-3.5">
             <div className="flex items-center justify-between">
               <span className="text-[0.82rem] font-bold text-fg-2">
-                إجمالي المصروفات ({num(expenses.length)})
+                إجمالي المصروفات ({num(visibleExpenses.length)})
               </span>
               <span className="tnum font-display text-num-lg font-black text-bad">{money(total)}</span>
             </div>
