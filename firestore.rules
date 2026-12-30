@@ -207,7 +207,9 @@ service cloud.firestore {
         && request.resource.data.addedBy == request.auth.uid
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
-      allow update: if isOwner();
+      // The owner may correct an expense, but its branch attribution is immutable.
+      allow update: if isOwner()
+        && dataBranch(request.resource.data) == dataBranch(resource.data);
       // Deleting an expense changes reported profit.
       allow delete: if isOwner();
     }
