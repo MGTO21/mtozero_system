@@ -3,7 +3,7 @@
 import { collection, doc, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
-import type { BranchId, BranchInventory, BranchProduct, SizeStock } from '@/lib/types';
+import type { BranchId, BranchInventory, BranchProduct, SizeStock, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { applyManualQty, markApplied, normalizeStoredSizes, wasApplied } from './products';
 
@@ -218,4 +218,60 @@ export async function adjustBranchInventory(
       return { sizes };
     },
   );
+}
+
+
+/** Receives shipment lines into one branch, preserving per-line FIFO provenance. */
+export async function receiveBranchInventory(
+  branchId: BranchId,
+  opId: string,
+  shipmentId: string,
+  receivedAt: number,
+  actorUid: string,
+  lines: Array<{ productId: string; size: string; qty: number; costPrice: number }>,
+): Promise<number> {
+  if (!shipmentId || !Number.isFinite(receivedAt) || receivedAt < 0 || lines.length === 0) {
+    throw new AppError('بيانات استلام الشحنة غير مكتملة.');
+  }
+  const grouped = new Map<string, typeof lines>();
+  for (const line of lines) {
+    if (!line.productId || !line.size.trim() || !Number.isInteger(line.qty) || line.qty <= 0
+      || !Number.isFinite(line.costPrice) || line.costPrice < 0) {
+      throw new AppError('راجع المنتج والمقاس والكمية والتكلفة في تفاصيل الاستلام.');
+    }
+    grouped.set(line.productId, [...(grouped.get(line.productId) ?? []), { ...line, size: line.size.trim() }]);
+  }
+  let received = 0;
+  let firstError: unknown = null;
+  for (const [productId, productLines] of grouped) {
+    try {
+      const applied = await applyBranchInventoryOperation(
+        branchId, productId, opId, 'shipment_receive', actorUid,
+        (current) => {
+          const sizes = normalizeStoredSizes(current);
+          for (const line of productLines) {
+            const lot: StockLot = {
+              shipmentId,
+              qty: line.qty,
+              costPrice: line.costPrice,
+              receivedAt,
+            };
+            const index = sizes.findIndex((row) => row.size === line.size);
+            if (index < 0) sizes.push({ size: line.size, qty: line.qty, lots: [lot] });
+            else sizes[index] = {
+              ...sizes[index]!,
+              lots: [...sizes[index]!.lots, lot],
+              qty: sizes[index]!.qty + line.qty,
+            };
+          }
+          return { sizes };
+        },
+      );
+      if (applied) received += productLines.reduce((sum, line) => sum + line.qty, 0);
+    } catch (err) {
+      firstError ??= err;
+    }
+  }
+  if (firstError) throw firstError;
+  return received;
 }
