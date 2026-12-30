@@ -346,3 +346,9 @@ test('deferred delivered reservations move their expiry cursor forward for batch
   const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
   assert.match(cleanup, /order\?\.status === 'delivered'[\s\S]*expiresAtMs: Date\.now\(\) \+ 15 \* 60 \* 1000/);
 });
+
+
+test('website-channel sales cannot bypass the reservation lifecycle', () => {
+  const sales = read('../src/lib/db/sales.ts');
+  assert.match(sales, /input\.channel === 'website' && !input\.reservationId/);
+});
