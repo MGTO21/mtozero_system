@@ -386,6 +386,15 @@ service cloud.firestore {
         && (
           ('branchId' in resource.data && request.resource.data.branchId == resource.data.branchId)
           || (!('branchId' in resource.data) && !('branchId' in request.resource.data))
+        )
+        && (
+          request.resource.data.groupId == null
+          || (
+            request.resource.data.groupId is string
+            && existsAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId))
+            && getAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId)).data.branchId
+              == (('branchId' in resource.data) ? resource.data.branchId : 'elobeid')
+          )
         );
       // Deleting a shipment would orphan the lots that reference it.
       allow delete: if false;
