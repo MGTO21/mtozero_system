@@ -1,0 +1,163 @@
+/**
+ * Read-only preflight for the legacy products -> El Obeid inventory migration.
+ *
+ * This module intentionally does not write Firestore. The live stock writers
+ * still target products/{productId}; a migration writer must not be enabled
+ * until every stock mutation path is cut over together.
+ */
+'use client';
+
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import type { BranchId, SizeStock } from '@/lib/types';
+import { AppError, COL } from './collections';
+import { normalizeStoredSizes } from './products';
+import { branchInventoryId } from './branch-inventory';
+
+export interface InventoryMigrationProductPreview {
+  productId: string;
+  productName: string;
+  targetId: string;
+  sizeCount: number;
+  unitCount: number;
+  lotCount: number;
+  hasStock: boolean;
+  targetExists: boolean;
+  targetBranchId: string | null;
+  targetProductId: string | null;
+  status: 'ready' | 'already_migrated' | 'conflict';
+  issues: string[];
+}
+
+export interface InventoryMigrationPreview {
+  branchId: 'elobeid';
+  scannedProducts: number;
+  productsWithStock: number;
+  totalSizes: number;
+  totalUnits: number;
+  totalLots: number;
+  ready: number;
+  alreadyMigrated: number;
+  conflicts: number;
+  products: InventoryMigrationProductPreview[];
+  generatedAt: number;
+}
+
+function countSizes(sizes: SizeStock[]) {
+  return {
+    sizeCount: sizes.length,
+    unitCount: sizes.reduce((sum, row) => sum + row.qty, 0),
+    lotCount: sizes.reduce((sum, row) => sum + row.lots.length, 0),
+  };
+}
+
+/** Compare normalized legacy stock to an existing target without changing either. */
+function compareExisting(
+  expected: SizeStock[],
+  existing: Record<string, unknown>,
+): string[] {
+  const issues: string[] = [];
+  if (existing.branchId !== 'elobeid') issues.push('target_branch_mismatch');
+  if (typeof existing.productId !== 'string') issues.push('target_product_id_missing');
+  else if (existing.productId.length === 0) issues.push('target_product_id_empty');
+
+  const rawSizes = Array.isArray(existing.sizes) ? existing.sizes : [];
+  const actualBySize = new Map<string, Record<string, unknown>>();
+  for (const row of rawSizes) {
+    if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
+      issues.push('invalid_target_size_row');
+      continue;
+    }
+    const size = (row as Record<string, unknown>).size as string;
+    if (actualBySize.has(size)) issues.push(`duplicate_target_size:${size}`);
+    actualBySize.set(size, row as Record<string, unknown>);
+  }
+
+  const expectedBySize = new Map(expected.map((row) => [row.size, row]));
+  for (const [size, row] of expectedBySize) {
+    const actual = actualBySize.get(size);
+    if (!actual) {
+      issues.push(`missing_target_size:${size}`);
+      continue;
+    }
+    const actualQty = Math.max(0, Math.floor(Number(actual.qty ?? 0)));
+    if (actualQty !== row.qty) issues.push(`quantity_mismatch:${size}`);
+    const actualLots = Array.isArray(actual.lots) ? actual.lots : [];
+    if (actualLots.length !== row.lots.length) {
+      issues.push(`lot_count_mismatch:${size}`);
+      continue;
+    }
+    row.lots.forEach((lot, index) => {
+      const other = actualLots[index] as Record<string, unknown> | undefined;
+      if (!other
+        || (typeof other.shipmentId === 'string' ? other.shipmentId : null) !== lot.shipmentId
+        || Number(other.qty ?? 0) !== lot.qty
+        || Number(other.costPrice ?? 0) !== lot.costPrice
+        || Number(other.receivedAt ?? 0) !== lot.receivedAt) {
+        issues.push(`lot_mismatch:${size}:${index}`);
+      }
+    });
+  }
+  for (const size of actualBySize.keys()) {
+    if (!expectedBySize.has(size)) issues.push(`unexpected_target_size:${size}`);
+  }
+  return issues;
+}
+
+/**
+ * Runs a read-only inventory migration preflight. Owner-only is checked here
+ * for clear UX; Firestore rules remain the actual security boundary.
+ */
+export async function previewElobeidInventoryMigration(
+  actor: { uid: string; role: string },
+): Promise<InventoryMigrationPreview> {
+  if (!actor.uid || actor.role !== 'owner') {
+    throw new AppError('معاينة ترحيل المخزون متاحة للمالك فقط.');
+  }
+
+  const firestore = db();
+  const [productSnapshot, inventorySnapshot] = await Promise.all([
+    getDocs(collection(firestore, COL.products)),
+    getDocs(collection(firestore, COL.inventory)),
+  ]);
+  const targets = new Map(inventorySnapshot.docs.map((snapshot) => [snapshot.id, snapshot.data()]));
+  const products: InventoryMigrationProductPreview[] = productSnapshot.docs.map((snapshot) => {
+    const raw = snapshot.data();
+    const sizes = normalizeStoredSizes(raw);
+    const counts = countSizes(sizes);
+    const targetId = branchInventoryId('elobeid' as BranchId, snapshot.id);
+    const target = targets.get(targetId);
+    const issues = target ? compareExisting(sizes, target) : [];
+    const status = target
+      ? issues.length === 0 ? 'already_migrated' : 'conflict'
+      : 'ready';
+    return {
+      productId: snapshot.id,
+      productName: String(raw.name ?? snapshot.id),
+      targetId,
+      ...counts,
+      hasStock: counts.unitCount > 0,
+      targetExists: Boolean(target),
+      targetBranchId: target && typeof target.branchId === 'string' ? target.branchId : null,
+      targetProductId: target && typeof target.productId === 'string' ? target.productId : null,
+      status,
+      issues,
+    };
+  });
+
+  const sum = (key: 'sizeCount' | 'unitCount' | 'lotCount') =>
+    products.reduce((total, product) => total + product[key], 0);
+  return {
+    branchId: 'elobeid',
+    scannedProducts: products.length,
+    productsWithStock: products.filter((product) => product.hasStock).length,
+    totalSizes: sum('sizeCount'),
+    totalUnits: sum('unitCount'),
+    totalLots: sum('lotCount'),
+    ready: products.filter((product) => product.status === 'ready').length,
+    alreadyMigrated: products.filter((product) => product.status === 'already_migrated').length,
+    conflicts: products.filter((product) => product.status === 'conflict').length,
+    products,
+    generatedAt: Date.now(),
+  };
+}
