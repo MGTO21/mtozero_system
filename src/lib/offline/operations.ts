@@ -291,38 +291,55 @@ export function submitStockAdjust(
 /* ---------- draining the queue ---------- */
 
 let draining: Promise<void> | null = null;
+// Keep sync requests that arrive while another branch is draining. A single
+// sequential worker is intentional: legacy stock writes still share products.
+const requestedSync = new Map<string, { uid: string; branchId: BranchId }>();
 
 /**
- * Sends everything this user queued, oldest first. Stops at the first network
- * failure — the rest would fail the same way — but steps past business
- * refusals, which are parked for review so they never block the sales behind them.
+ * Sends queued work oldest-first for each requested user/branch context.
+ * Contexts are drained sequentially so two branches never race through the
+ * still-shared legacy products collection.
  */
 export function syncOutbox(uid: string, branchId: BranchId = 'elobeid'): Promise<void> {
+  requestedSync.set(`${uid}|${branchId}`, { uid, branchId });
   if (draining) return draining;
+
   draining = (async () => {
     try {
-      if (!probablyOnline()) return;
-      // Plain writes made offline (a new product, a customer) must reach the
-      // server before the operations that reference them.
-      await withTimeout(waitForPendingWrites(db()), 15000).catch(() => undefined);
+      while (requestedSync.size > 0) {
+        const [key, context] = requestedSync.entries().next().value as [
+          string,
+          { uid: string; branchId: BranchId },
+        ];
+        requestedSync.delete(key);
+        if (!probablyOnline()) continue;
 
-      for (const entry of outboxEntries()) {
-        // The rules only let a user write records in their own name, so another
-        // person's queued work waits for them to sign in on this device.
-        if (entry.state !== 'pending' || entry.actor.uid !== uid || entry.branchId !== branchId) continue;
-        try {
-          await withTimeout(execute(entry, true), 25000);
-          removeEntry(entry.id);
-        } catch (err) {
-          if (isNetworkError(err)) {
-            updateEntry(entry.id, { attempts: entry.attempts + 1 });
-            break;
+        // Plain writes made offline (a new product, a customer) must reach the
+        // server before the operations that reference them.
+        await withTimeout(waitForPendingWrites(db()), 15000).catch(() => undefined);
+
+        for (const entry of outboxEntries()) {
+          // The rules only let a user write records in their own name, so another
+          // person's queued work waits for them to sign in on this device.
+          if (
+            entry.state !== 'pending' ||
+            entry.actor.uid !== context.uid ||
+            entry.branchId !== context.branchId
+          ) continue;
+          try {
+            await withTimeout(execute(entry, true), 25000);
+            removeEntry(entry.id);
+          } catch (err) {
+            if (isNetworkError(err)) {
+              updateEntry(entry.id, { attempts: entry.attempts + 1 });
+              break;
+            }
+            const message = errorMessage(err, 'رفض الخادم العملية.');
+            updateEntry(entry.id, { state: 'conflict', error: message, attempts: entry.attempts + 1 });
+            // The owner reads the activity log on their own phone; this is how a
+            // problem on the seller's device reaches them.
+            await logActivity(entry.actor, 'sync_conflict', `${describe(entry)} — ${message}`);
           }
-          const message = errorMessage(err, 'رفض الخادم العملية.');
-          updateEntry(entry.id, { state: 'conflict', error: message, attempts: entry.attempts + 1 });
-          // The owner reads the activity log on their own phone; this is how a
-          // problem on the seller's device reaches them.
-          await logActivity(entry.actor, 'sync_conflict', `${describe(entry)} — ${message}`);
         }
       }
     } finally {
