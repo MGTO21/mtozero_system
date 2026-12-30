@@ -19,6 +19,7 @@ import type { BranchId, Product, SizeStock, StockCount, StockCountLine } from '@
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 import { applyManualQty, applyStockOperation, markApplied, normalizeStoredSizes } from './products';
+import { adjustBranchInventory } from './branch-inventory';
 
 export { sizeAverageCost } from './sale-math';
 
@@ -32,6 +33,7 @@ export function mapStockCount(id: string, raw: Record<string, unknown>): StockCo
     countedBy: String(raw.countedBy ?? ''),
     countedByName: String(raw.countedByName ?? ''),
     createdAt: (raw.createdAt as Timestamp) ?? null,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
   };
 }
 
@@ -142,9 +144,6 @@ export async function applyCount(
   actor: { uid: string; name: string; branchId: BranchId },
   at: number,
 ) {
-  if (actor.branchId !== 'elobeid') {
-    throw new AppError('الجرد لهذا الفرع غير مفعّل بعد. مسار الجرد الحالي ما زال يستخدم مخزون المنتجات المشترك.');
-  }
   const byProduct = new Map<string, CountLineOp[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
@@ -153,13 +152,28 @@ export async function applyCount(
   let firstError: unknown = null;
   for (const [productId, rows] of byProduct) {
     try {
-      await shiftProduct(
-        opId,
-        productId,
-        rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
-        actor.uid,
-        'stock_count',
-      );
+      if (actor.branchId === 'elobeid') {
+        await shiftProduct(
+          opId,
+          productId,
+          rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
+          actor.uid,
+          'stock_count',
+        );
+      } else {
+        await adjustBranchInventory(
+          actor.branchId,
+          productId,
+          opId,
+          actor.uid,
+          rows.map((r) => ({
+            size: r.size,
+            delta: r.countedQty - r.systemQty,
+            costPrice: r.costPrice,
+          })),
+          'stock_count',
+        );
+      }
     } catch (err) {
       firstError ??= err;
     }
@@ -173,6 +187,7 @@ export async function applyCount(
     if (existing.exists()) return;
     tx.set(countRef, {
       note: op.note.trim() || null,
+      branchId: actor.branchId,
       lines: op.lines,
       shortageValue: shortage,
       surplusValue: surplus,
@@ -222,15 +237,28 @@ export async function applyAdjust(
   op: AdjustOp,
   actor: { uid: string; name: string; branchId: BranchId },
 ) {
-  if (actor.branchId !== 'elobeid') {
-    throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+  if (actor.branchId === 'elobeid') {
+    await shiftProduct(
+      opId,
+      op.productId,
+      op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
+      actor.uid,
+    );
+  } else {
+    await adjustBranchInventory(
+      actor.branchId,
+      op.productId,
+      opId,
+      actor.uid,
+      op.lines.map((l) => ({
+        size: l.size,
+        delta: l.delta,
+        costPrice: op.costPrice,
+        remove: l.remove,
+      })),
+      'stock_adjust',
+    );
   }
-  await shiftProduct(
-    opId,
-    op.productId,
-    op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
-    actor.uid,
-  );
   // Re-issue the deterministic best-effort audit write on replay; it is not
   // part of the stock transaction and does not guarantee durable audit repair.
   const summary = op.lines
