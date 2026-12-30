@@ -241,3 +241,11 @@ These are architectural changes across the data model, rules, transaction bounda
 ## فحص بيانات الفروع قبل ترحيل السجلات
 
 توجد شاشة مالك للقراءة فقط على `/branch-data-migration` لفحص حقول الفرع في العملاء والمبيعات والتسديدات والمرتجعات والمصروفات والشحنات والجرد والطلبات ومخزون الفروع وأسعارها، والتحقق من العلاقات مع الفواتير والعملاء والتحويلات، وأرقام الهواتف وأكواد الإحالة المكررة. لا تكتب الشاشة أي بيانات ولا تغطي بعد الشحنات والجرد والطلبات والمخزون أو المنح؛ لذلك لا تكفي وحدها لتفعيل قواعد قراءة معزولة.
+
+## 9. Customer identity and public wallet cards
+
+Customer phone uniqueness is scoped to the home branch. The same normalized phone may therefore identify two distinct customer documents, one per branch. Customer lookup for a sale must filter by both phone and branch; referral-code lookup remains global so a customer in one branch can refer a buyer in another.
+
+Public wallet cards remain minimal and readable by exact document ID only. To preserve existing El Obeid links, `cards/{phone}` remains the El Obeid key. Other branches use `cards/{branchId}__{phone}`. Invoice and customer-list links include the branch in the `b` query parameter, and `/card` lets a visitor select the branch. After enabling this key format, the owner must run the existing publish-all-cards action to republish cards for non-El Obeid customers previously stored under phone-only keys. Old documents are not deleted automatically.
+
+Referral codes generated for non-El Obeid branches include a branch tag to reduce cross-branch collisions. Referral redemption itself remains global and does not require the referrer and buyer to belong to the same branch.
