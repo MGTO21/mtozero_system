@@ -323,7 +323,7 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - `recordReturn` restores the consumed original lots to the sale's branch inventory and writes its durable receipt in the same transaction. El Obeid returns continue to restore legacy products.
 - Offline sale and return entries preserve their original branchId and replay through the same branch-aware transaction. A sale document or return document with the same operation id makes a retry a no-op.
 - The receipt rules allow operation types `sale` and `return` only when the after-state inventory contains the operation id. Do not remove receipts or `appliedOps`.
-- Legacy receive, stock count, and stock adjustment still mutate shared `products`. Keep non-El Obeid guards at both the Outbox boundary and the exported data-service boundary (`applyReceive`, `applyCount`, `applyAdjust`) until their screens and transactions are moved to branch inventory.
+- Legacy shipment receiving and product-form stock adjustment still mutate shared `products` and remain blocked for non-El Obeid actors. Physical stock counts now read branch inventory, apply differences to branch FIFO lots, and write durable `stock_count` receipts. The `stockCounts` history read rule remains broad temporarily because the existing hook loads the full collection; the page filters history by branch only as a presentation measure.
 - No Firebase Emulator run has yet verified these transactions or rules. Do not claim production readiness; test cases 32–35 in `docs/TESTING.md` are required.
 
 - `/branch-inventory` is an owner-only manual quantity editor using `adjustBranchInventory`. Increases create a new manual lot at the entered unit cost; decreases remove quantity from that branch's lots. It does not yet migrate old El Obeid stock or replace shipment receiving and stock-count workflows. Test case 36.
@@ -337,3 +337,4 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - أكواد الإحالة للفروع الجديدة تتضمن وسم الفرع، لكن الإحالة نفسها تظل عالمية وغير مقيدة بتطابق الفرعين.
 - راجع الحالة 37 في `docs/TESTING.md`.
 - شاشة `/sell` تتيح للمالك اختيار فرع البيع، وتبدأ بالأبيض؛ تغيير الفرع يمسح مسودة الفاتورة. الموظف لا يبدل فرعه. `CustomerBlock` يفلتر اقتراحات العملاء ويبحث عن الهاتف داخل فرع البيع، بينما كود الإحالة يظل عالمياً. اختبر الحالة 38.
+- `/stocktake` lets the owner select a branch; staff are pinned to their assigned branch. Non-El Obeid counts use `inventory` and durable stock-count receipts; El Obeid remains on `products`. See test case 39. This is not yet emulator-verified.
