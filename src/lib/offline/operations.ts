@@ -24,7 +24,7 @@ import {
 } from '@/lib/db/sales';
 import { applyReceive, prepareReceiveLines, type ReceiveLine } from '@/lib/db/shipments';
 import { adjustmentLines, applyAdjust, applyCount, countLines, type CountDraft } from '@/lib/db/stocktake';
-import type { Product, Sale, SaleItem, Shipment } from '@/lib/types';
+import type { BranchId, Product, Sale, SaleItem, Shipment } from '@/lib/types';
 import {
   enqueue,
   newDocId,
@@ -37,7 +37,7 @@ import {
 } from './outbox';
 import { isNetworkError, probablyOnline, withTimeout } from './write';
 
-type Actor = { uid: string; name: string };
+type Actor = { uid: string; name: string; branchId: BranchId };
 
 /** What every submit tells the screen: did it reach the server, or is it waiting. */
 export interface Submitted {
@@ -114,7 +114,7 @@ async function submit(
   id: string,
   actor: Actor,
 ): Promise<Submitted & { remaining?: RemainingStock }> {
-  const entry: OutboxEntry = { id, at: Date.now(), actor, op, state: 'pending', attempts: 0 };
+  const entry: OutboxEntry = { id, branchId: actor.branchId, at: Date.now(), actor, op, state: 'pending', attempts: 0 };
 
   if (!probablyOnline()) {
     enqueue(entry);
@@ -297,7 +297,7 @@ let draining: Promise<void> | null = null;
  * failure — the rest would fail the same way — but steps past business
  * refusals, which are parked for review so they never block the sales behind them.
  */
-export function syncOutbox(uid: string): Promise<void> {
+export function syncOutbox(uid: string, branchId: BranchId = 'elobeid'): Promise<void> {
   if (draining) return draining;
   draining = (async () => {
     try {
@@ -309,7 +309,7 @@ export function syncOutbox(uid: string): Promise<void> {
       for (const entry of outboxEntries()) {
         // The rules only let a user write records in their own name, so another
         // person's queued work waits for them to sign in on this device.
-        if (entry.state !== 'pending' || entry.actor.uid !== uid) continue;
+        if (entry.state !== 'pending' || entry.actor.uid !== uid || entry.branchId !== branchId) continue;
         try {
           await withTimeout(execute(entry, true), 25000);
           removeEntry(entry.id);
@@ -333,9 +333,11 @@ export function syncOutbox(uid: string): Promise<void> {
 }
 
 /** Puts a parked operation back in line, for after the cause was fixed. */
-export function retryEntry(id: string, uid: string) {
+export function retryEntry(id: string, uid: string, branchId: BranchId = 'elobeid') {
+  const entry = outboxEntries().find((item) => item.id === id);
+  if (!entry || entry.actor.uid !== uid || entry.branchId !== branchId) return Promise.resolve();
   updateEntry(id, { state: 'pending', error: undefined });
-  return syncOutbox(uid);
+  return syncOutbox(uid, branchId);
 }
 
 /** Drops a parked operation for good. Recorded, because goods or cash may have moved. */
