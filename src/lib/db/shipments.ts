@@ -18,11 +18,13 @@ import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 import { applyStockOperation, markApplied, normalizeStoredSizes, reconcileSize } from './products';
 import { settle } from '@/lib/offline/write';
+import { receiveBranchInventory } from './branch-inventory';
 import type { ReceiveLineOp, ReceiveOp } from '@/lib/offline/outbox';
 
 export function mapShipment(id: string, raw: Record<string, unknown>): Shipment {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     code: String(raw.code ?? ''),
     name: String(raw.name ?? ''),
     supplier: (raw.supplier as string) || undefined,
@@ -39,6 +41,7 @@ export function mapShipment(id: string, raw: Record<string, unknown>): Shipment 
 export function mapShipmentGroup(id: string, raw: Record<string, unknown>): ShipmentGroup {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     name: String(raw.name ?? ''),
     note: (raw.note as string) || undefined,
     createdAt: (raw.createdAt as Timestamp) ?? null,
@@ -81,7 +84,7 @@ function nextCode(existing: Shipment[], arrivedAt: Date): string {
 export async function createShipment(
   input: { name: string; supplier?: string; extraCost: number; arrivedAt: Date; note?: string },
   existing: Shipment[],
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<string> {
   if (!input.name.trim()) throw new AppError('اسم الشحنة مطلوب.');
   if (input.extraCost < 0) throw new AppError('تكاليف الشحن لا يمكن أن تكون سالبة.');
@@ -90,6 +93,7 @@ export async function createShipment(
   const created = doc(collection(db(), COL.shipments));
   await settle(setDoc(created, {
     code,
+    branchId: actor.branchId,
     name: input.name.trim(),
     supplier: input.supplier?.trim() || null,
     extraCost: input.extraCost,
@@ -108,7 +112,7 @@ export async function createShipment(
 export async function updateShipment(
   shipment: Shipment,
   patch: { name: string; supplier?: string; extraCost: number; note?: string },
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<void> {
   // Same guards as creating: an edit must not be able to leave a shipment nameless
   // or with negative freight, which it could before.
@@ -134,7 +138,7 @@ export async function updateShipment(
 export async function groupShipments(
   name: string,
   shipmentIds: string[],
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<void> {
   if (!name.trim()) throw new AppError('اسم المجموعة مطلوب.');
   if (shipmentIds.length < 2) throw new AppError('اختر شحنتين على الأقل للدمج.');
@@ -143,7 +147,7 @@ export async function groupShipments(
   // not at all, and it lands in the local cache straight away when offline.
   const group = doc(collection(db(), COL.shipmentGroups));
   const batch = writeBatch(db());
-  batch.set(group, { name: name.trim(), createdAt: serverTimestamp() });
+  batch.set(group, { branchId: actor.branchId, name: name.trim(), createdAt: serverTimestamp() });
   for (const id of shipmentIds) {
     batch.update(doc(db(), COL.shipments, id), { groupId: group.id });
   }
@@ -200,9 +204,6 @@ export async function applyReceive(
   op: ReceiveOp,
   actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<{ received: number }> {
-  if (actor.branchId !== 'elobeid') {
-    throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
-  }
   const byProduct = new Map<string, ReceiveLine[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
@@ -210,6 +211,32 @@ export async function applyReceive(
 
   let received = 0;
   let firstError: unknown = null;
+
+  if (actor.branchId !== 'elobeid') {
+    received = await receiveBranchInventory(
+      actor.branchId,
+      opId,
+      op.shipmentId,
+      op.receivedAt,
+      actor.uid,
+      op.lines.map((line) => ({
+        productId: line.productId,
+        size: line.size,
+        qty: line.qty,
+        costPrice: line.costPrice,
+      })),
+    );
+    for (const [productId, productLines] of byProduct) {
+      const productReceived = productLines.reduce((sum, line) => sum + line.qty, 0);
+      await logActivity(
+        actor,
+        'received_stock',
+        `استلم ${productReceived} قطعة من "${productLines[0]!.productName}" ضمن الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
+        `receive_${opId}_${productId}`,
+      );
+    }
+    return { received };
+  }
 
   for (const [productId, productLines] of byProduct) {
     try {
