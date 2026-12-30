@@ -7,6 +7,7 @@ const rules = read('../firestore.rules');
 const customers = read('../src/lib/db/customers.ts');
 const sales = read('../src/lib/db/sales.ts');
 const transfers = read('../src/lib/db/stock-transfers.ts');
+const branchInventory = read('../src/lib/db/branch-inventory.ts');
 const outbox = read('../src/lib/offline/operations.ts');
 const expenses = read('../src/lib/db/expenses.ts');
 const shipments = read('../src/lib/db/shipments.ts');
@@ -112,4 +113,19 @@ test('branch-local shipment history uses branch-prefixed shipment codes', () => 
   assert.match(shipments, /function nextCode\(existing: Shipment\[\], arrivedAt: Date, branchId: BranchId\)/);
   assert.match(shipments, /branchId === 'elobeid' \? '' : `\$\{branchId\.toUpperCase\(\)\}-`/);
   assert.match(shipments, /nextCode\(existing, input\.arrivedAt, actor\.branchId\)/);
+});
+
+test('branch inventory operations use deterministic durable receipts', () => {
+  assert.match(branchInventory, /const receiptId = encodeURIComponent\(branchId\)[\s\S]*encodeURIComponent\(productId\)[\s\S]*encodeURIComponent\(opId\)/);
+  assert.match(branchInventory, /const \[receipt, inventory\] = await Promise\.all\(\[tx\.get\(receiptRef\), tx\.get\(inventoryRef\)\]\)/);
+  assert.match(branchInventory, /if \(receipt\.exists\(\)\) return false/);
+  assert.match(branchInventory, /appliedOps: markApplied\(current, opId\)/);
+  assert.match(branchInventory, /tx\.set\(receiptRef/);
+});
+
+test('stock transfer receiving validates partial quantities and preserves FIFO lots', () => {
+  assert.match(transfers, /qty > line\.shippedQty - line\.receivedQty/);
+  assert.match(transfers, /status: complete \? 'received' : 'partially_received'/);
+  assert.match(transfers, /costPrice: lot\.costPrice/);
+  assert.match(transfers, /receivedAt: lot\.receivedAt/);
 });
