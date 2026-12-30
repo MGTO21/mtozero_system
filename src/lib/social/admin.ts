@@ -223,7 +223,7 @@ export async function recordPost(post: Omit<SocialPost, 'postedAtMs'>): Promise<
 
 
 export interface TransactionDocument { path: string; data: Record<string, unknown> | null }
-export interface TransactionWrite { path: string; data: Record<string, unknown>; createOnly?: boolean }
+export interface TransactionWrite { path: string; data: Record<string, unknown>; createOnly?: boolean; updateMask?: string[] }
 export async function transactDocuments<T>(paths: string[], build: (docs: Map<string, TransactionDocument>) => { result: T; writes: TransactionWrite[] }): Promise<T> {
   const account = serviceAccount();
   if (!account) throw new Error('FIREBASE_SERVICE_ACCOUNT is not set');
@@ -244,7 +244,7 @@ export async function transactDocuments<T>(paths: string[], build: (docs: Map<st
   for (const path of paths) if (!docs.has(path)) docs.set(path, { path, data: null });
   const built = build(docs);
   if (built.writes.length) {
-    const writes = built.writes.map((w) => ({ update: { name: `${base}/${w.path}`, fields: encodeFields(w.data) }, ...(w.createOnly ? { currentDocument: { exists: false } } : {}) }));
+    const writes = built.writes.map((w) => ({ update: { name: `${base}/${w.path}`, fields: encodeFields(w.data) }, ...(w.updateMask ? { updateMask: { fieldPaths: w.updateMask } } : {}), ...(w.createOnly ? { currentDocument: { exists: false } } : {}) }));
     const commit = await authed(':commit', { method: 'POST', body: JSON.stringify({ transaction, writes }) });
     if (!commit.ok) throw new Error(`Firestore transaction commit failed: ${commit.status} ${(await commit.text()).slice(0, 180)}`);
   }
