@@ -22,7 +22,6 @@ export async function GET(req: Request) {
       // A delivered order may still be queued on an offline device. Its sale transaction
       // consumes the reservation when sync reaches Firestore; never release it here.
       if (order?.status === 'delivered') return { result: 'deferred' as const, writes: [] };
-      const delivered = false;
       const writes = inventoryPaths.flatMap((path) => {
         const current = docs.get(path)?.data;
         if (!current) return [];
@@ -34,9 +33,9 @@ export async function GET(req: Request) {
         }
         return [{ path, data: { reservedBySize, updatedAt: new Date() }, updateMask: ['reservedBySize', 'updatedAt'] }];
       });
-      writes.push({ path: reservationPath, data: { status: delivered ? 'consumed' : 'expired', updatedAt: new Date() }, updateMask: ['status', 'updatedAt'] });
-      if (order) writes.push({ path: orderPath, data: { reservationStatus: delivered ? 'consumed' : 'expired', updatedAt: new Date() }, updateMask: ['reservationStatus', 'updatedAt'] });
-      return { result: delivered ? 'consumed' as const : 'released' as const, writes };
+      writes.push({ path: reservationPath, data: { status: 'expired', updatedAt: new Date() }, updateMask: ['status', 'updatedAt'] });
+      if (order) writes.push({ path: orderPath, data: { reservationStatus: 'expired', updatedAt: new Date() }, updateMask: ['reservationStatus', 'updatedAt'] });
+      return { result: 'released' as const, writes };
     });
     if (outcome === 'released') released++;
     if (outcome === 'deferred') deferred++;
