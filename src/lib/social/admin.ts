@@ -220,3 +220,40 @@ export async function recordPost(post: Omit<SocialPost, 'postedAtMs'>): Promise<
   const json = (await res.json()) as { name: string };
   return json.name.slice(json.name.lastIndexOf('/') + 1);
 }
+
+
+export interface TransactionDocument { path: string; data: Record<string, unknown> | null }
+export interface TransactionWrite { path: string; data: Record<string, unknown>; createOnly?: boolean }
+export async function transactDocuments<T>(paths: string[], build: (docs: Map<string, TransactionDocument>) => { result: T; writes: TransactionWrite[] }): Promise<T> {
+  const account = serviceAccount();
+  if (!account) throw new Error('FIREBASE_SERVICE_ACCOUNT is not set');
+  const base = `projects/${account.project_id}/databases/(default)/documents`;
+  const begin = await authed(':beginTransaction', { method: 'POST', body: JSON.stringify({ options: { readWrite: {} } }) });
+  if (!begin.ok) throw new Error(`Firestore transaction begin failed: ${begin.status}`);
+  const { transaction } = await begin.json() as { transaction: string };
+  const read = await authed(':batchGet', { method: 'POST', body: JSON.stringify({ documents: paths.map((path) => `${base}/${path}`), transaction }) });
+  if (!read.ok) throw new Error(`Firestore transaction read failed: ${read.status}`);
+  const rows = await read.json() as Array<{ found?: { name: string; fields?: Record<string, FirestoreValue> }; missing?: { name: string } }>;
+  const docs = new Map<string, TransactionDocument>();
+  for (const row of rows) {
+    const name = row.found?.name ?? row.missing?.name;
+    if (!name) continue;
+    const path = name.slice(name.indexOf('/documents/') + '/documents/'.length);
+    docs.set(path, { path, data: row.found ? decodeFields(row.found.fields ?? {}) : null });
+  }
+  for (const path of paths) if (!docs.has(path)) docs.set(path, { path, data: null });
+  const built = build(docs);
+  if (built.writes.length) {
+    const writes = built.writes.map((w) => ({ update: { name: `${base}/${w.path}`, fields: encodeFields(w.data) }, ...(w.createOnly ? { currentDocument: { exists: false } } : {}) }));
+    const commit = await authed(':commit', { method: 'POST', body: JSON.stringify({ transaction, writes }) });
+    if (!commit.ok) throw new Error(`Firestore transaction commit failed: ${commit.status} ${(await commit.text()).slice(0, 180)}`);
+  }
+  return built.result;
+}
+export async function queryAdminDocuments(collection: string, field: string, op: 'LESS_THAN_OR_EQUAL' | 'EQUAL', value: string | number, limit = 100): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  const encoded = typeof value === 'number' ? { integerValue: String(value) } : { stringValue: value };
+  const res = await authed(':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op, value: encoded } }, limit } }) });
+  if (!res.ok) throw new Error(`${collection} query failed: ${res.status}`);
+  const rows = await res.json() as Array<{ document?: { name: string; fields?: Record<string, FirestoreValue> } }>;
+  return rows.flatMap((row) => row.document ? [{ id: row.document.name.slice(row.document.name.lastIndexOf('/') + 1), data: decodeFields(row.document.fields ?? {}) }] : []);
+}
