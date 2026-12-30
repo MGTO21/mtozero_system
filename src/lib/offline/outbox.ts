@@ -152,7 +152,16 @@ function load(): OutboxEntry[] {
   try {
     const raw = window.localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as OutboxEntry[]) : [];
-    cache = Array.isArray(parsed) ? parsed : [];
+    // Entries persisted before branch scoping was introduced belong to the
+    // original El Obeid shop. Normalize at the storage boundary so every
+    // consumer (including useOutbox screens and overlays) sees the same
+    // branch identity, not only the sync worker.
+    cache = Array.isArray(parsed)
+      ? parsed.map((entry) => ({
+          ...entry,
+          branchId: entry.branchId ?? 'elobeid',
+        }))
+      : [];
   } catch {
     cache = [];
   }
@@ -180,12 +189,7 @@ if (typeof window !== 'undefined') {
 }
 
 export function outboxEntries(): OutboxEntry[] {
-  return load().map((entry) => ({
-    ...entry,
-    // Existing v1 queue entries were created before branches existed and all
-    // belong to the original El Obeid shop.
-    branchId: entry.branchId ?? 'elobeid',
-  }));
+  return load();
 }
 
 export function enqueue<T extends OutboxOp>(entry: Omit<OutboxEntry<T>, 'state' | 'attempts'>): OutboxEntry<T> {
