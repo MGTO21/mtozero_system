@@ -265,3 +265,15 @@ test('expired website reservations cannot be delivered by staff after release', 
   const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
   assert.match(orderRules, /resource\.data\.reservationStatus == 'active'/);
 });
+
+
+test('website order delivery consumes its own hold and preserves other active holds', () => {
+  const sales = read('../src/lib/db/sales.ts');
+  const operations = read('../src/lib/offline/operations.ts');
+  const store = read('../src/lib/db/store.ts');
+  assert.match(sales, /reservationId\?: string/);
+  assert.match(sales, /current - reserved \+ ownReserved < line\.qty/);
+  assert.match(sales, /tx\.update\(reservationRef, \{ status: 'consumed'/);
+  assert.match(operations, /reservationId: op\.reservationId/);
+  assert.match(store, /reservationId: order\.id/);
+});
