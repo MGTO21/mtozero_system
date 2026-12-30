@@ -187,6 +187,18 @@ service cloud.firestore {
             && request.resource.data.approvedBy == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lines', 'approvedBy', 'approvedByName', 'updatedAt']))
           ||
+          (resource.data.status == 'pending'
+            && request.resource.data.status == 'rejected'
+            && (isOwner() || isBranchManager(resource.data.destinationBranchId))
+            && request.resource.data.rejectedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'rejectedBy', 'rejectedByName', 'rejectionReason', 'updatedAt']))
+          ||
+          ((resource.data.status == 'pending' || resource.data.status == 'approved')
+            && request.resource.data.status == 'cancelled'
+            && canAccessBranch(resource.data.sourceBranchId)
+            && request.resource.data.cancelledBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledByName', 'updatedAt']))
+          ||
           (resource.data.status == 'approved'
             && request.resource.data.status == 'shipped'
             && canAccessBranch(resource.data.sourceBranchId)
@@ -219,6 +231,14 @@ service cloud.firestore {
           (request.resource.data.action == 'approved'
             && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'approved'
             && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.approvedBy == request.auth.uid)
+          ||
+          (request.resource.data.action == 'rejected'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'rejected'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.rejectedBy == request.auth.uid)
+          ||
+          (request.resource.data.action == 'cancelled'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'cancelled'
+            && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.cancelledBy == request.auth.uid)
           ||
           (request.resource.data.action == 'shipped'
             && getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data.status == 'shipped'
