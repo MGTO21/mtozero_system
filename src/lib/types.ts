@@ -595,7 +595,7 @@ export interface Promo {
 /**
  * What a customer may see about themselves without signing in. Kept apart from
  * the customer record on purpose: first name only, no phone, no spend history,
- * no debts. Document id is the normalized phone.
+ * no debts. El Obeid keeps the legacy phone id; other branches prefix it with branchId.
  */
 export interface CustomerCard {
   firstName: string;
