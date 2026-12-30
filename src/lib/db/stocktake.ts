@@ -99,8 +99,9 @@ async function shiftProduct(
   productName: string,
   moves: { size: string; delta: number; cost: number; remove?: boolean }[],
   actorUid: string,
+  operationType: 'stock_adjust' | 'stock_count' = 'stock_adjust',
 ): Promise<boolean> {
-  return applyStockOperation(opId, productId, 'stock_adjust', actorUid, (data) => {
+  return applyStockOperation(opId, productId, operationType, actorUid, (data) => {
     const fallbackCost = Number(data.costPrice ?? 0);
     let next: SizeStock[] = normalizeStoredSizes(data);
     for (const move of moves) {
@@ -151,6 +152,7 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
         rows[0]!.productName,
         rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
         actor.uid,
+        'stock_count',
       );
     } catch (err) {
       firstError ??= err;
