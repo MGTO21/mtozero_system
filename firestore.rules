@@ -115,7 +115,19 @@ service cloud.firestore {
 
     match /inventory/{inventoryId} {
       allow read: if member() && canAccessBranch(resource.data.branchId);
-      allow create, update, delete: if false;
+      allow create: if member()
+        && canAccessBranch(request.resource.data.branchId)
+        && request.resource.data.branchId is string
+        && request.resource.data.productId is string
+        && request.resource.data.sizes is list
+        && request.resource.data.appliedOps is list;
+      allow update: if member()
+        && canAccessBranch(resource.data.branchId)
+        && request.resource.data.branchId == resource.data.branchId
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.sizes is list
+        && request.resource.data.appliedOps is list;
+      allow delete: if false;
     }
 
     match /stockTransfers/{transferId} {
@@ -135,20 +147,37 @@ service cloud.firestore {
 
     /* ---------- permanent stock-operation receipts ---------- */
     match /stockOperationReceipts/{receiptId} {
-      allow read: if member();
+      allow read: if member()
+        && (!('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
       allow create: if member()
-        && request.resource.data.keys().hasOnly(['productId', 'opId', 'operationType', 'createdBy', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['branchId', 'productId', 'opId', 'operationType', 'createdBy', 'createdAt'])
         && request.resource.data.productId is string
         && request.resource.data.opId is string
-        && request.resource.data.operationType in ['shipment_receive', 'stock_adjust', 'stock_count']
+        && request.resource.data.operationType in ['shipment_receive', 'stock_adjust', 'stock_count', 'transfer_receive']
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
-        // A receipt cannot be planted on its own: the matching product must
-        // contain this operation id after the same atomic transaction.
-        && existsAfter(/databases/$(database)/documents/products/$(request.resource.data.productId))
-        && request.resource.data.opId in getAfter(
-          /databases/$(database)/documents/products/$(request.resource.data.productId)
-        ).data.appliedOps;
+        && (
+          // Legacy product receipt: paired with its products/{productId} update.
+          (!('branchId' in request.resource.data)
+            && existsAfter(/databases/$(database)/documents/products/$(request.resource.data.productId))
+            && request.resource.data.opId in getAfter(
+              /databases/$(database)/documents/products/$(request.resource.data.productId)
+            ).data.appliedOps)
+          ||
+          // New branch receipt: paired with the branch's inventory document.
+          (request.resource.data.branchId is string
+            && canAccessBranch(request.resource.data.branchId)
+            && existsAfter(/databases/$(database)/documents/inventory/$(request.resource.data.branchId + '__' + request.resource.data.productId))
+            && getAfter(
+              /databases/$(database)/documents/inventory/$(request.resource.data.branchId + '__' + request.resource.data.productId)
+            ).data.branchId == request.resource.data.branchId
+            && getAfter(
+              /databases/$(database)/documents/inventory/$(request.resource.data.branchId + '__' + request.resource.data.productId)
+            ).data.productId == request.resource.data.productId
+            && request.resource.data.opId in getAfter(
+              /databases/$(database)/documents/inventory/$(request.resource.data.branchId + '__' + request.resource.data.productId)
+            ).data.appliedOps)
+        );
       allow update, delete: if false;
     }
 
