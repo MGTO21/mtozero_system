@@ -246,16 +246,17 @@ export async function applyReceive(
       // Count and log outside the transaction body: Firestore may retry the
       // callback. A stable per-product activity id also prevents duplicate
       // audit entries when two devices replay the same receive operation.
-      if (applied) {
-        const productReceived = productLines.reduce((sum, l) => sum + l.qty, 0);
-        received += productReceived;
-        await logActivity(
-          actor,
-          'received_stock',
-          `استلم ${productReceived} قطعة من "${productLines[0]!.productName}" ضمن الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
-          `receive_${opId}_${productId}`,
-        );
-      }
+      const productReceived = productLines.reduce((sum, l) => sum + l.qty, 0);
+      if (applied) received += productReceived;
+      // Also retry this deterministic audit write when the stock operation was
+      // already applied. The earlier activity write is best-effort and may have
+      // failed after the product transaction committed.
+      await logActivity(
+        actor,
+        'received_stock',
+        `استلم ${productReceived} قطعة من "${productLines[0]!.productName}" ضمن الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
+        `receive_${opId}_${productId}`,
+      );
     } catch (err) {
       // Keep going: the other products of the delivery still land, and the
       // operation stays queued so the failed one is retried.
