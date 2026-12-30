@@ -616,7 +616,7 @@ export async function recordSale(
           lots: taken,
           returnedQty: 0,
         });
-        left[`${productId}|${line.size}`] = current - line.qty;
+        left[`${productId}|${line.size}`] = current - line.qty - Math.max(0, reserved - ownReserved);
       }
 
       if (reservationRef) {
