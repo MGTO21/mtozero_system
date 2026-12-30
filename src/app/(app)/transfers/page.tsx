@@ -112,13 +112,19 @@ export default function TransfersPage() {
               productId: line.productId,
               size: line.size,
               qty: Number(receiveQuantities[id]?.[key] ?? max),
+              max,
             };
-          })
-          .filter((line) => line.qty > 0);
-        if (remaining.some((line) => !Number.isInteger(line.qty)) || remaining.length === 0) {
-          throw new Error('أدخل كمية استلام صحيحة واحدة على الأقل.');
+          });
+        if (remaining.some((line) => !Number.isInteger(line.qty) || line.qty < 0 || line.qty > line.max)
+          || remaining.every((line) => line.qty === 0)) {
+          throw new Error('أدخل كميات صحيحة لا تتجاوز المتبقي، وبكمية واحدة على الأقل.');
         }
-        await receiveStockTransfer(id, newDocId(COL.stockTransferEvents), remaining, transferActor);
+        await receiveStockTransfer(
+          id,
+          newDocId(COL.stockTransferEvents),
+          remaining.filter((line) => line.qty > 0).map(({ productId, size, qty }) => ({ productId, size, qty })),
+          transferActor,
+        );
         setReceiveQuantities((previous) => { const next = { ...previous }; delete next[id]; return next; });
       }
       toast.success(action === 'approve' ? 'تم اعتماد التحويل' : action === 'ship' ? 'تم إرسال التحويل' : action === 'receive' ? 'تم تأكيد استلام الكميات' : action === 'reject' ? 'تم رفض طلب التحويل' : 'تم إلغاء طلب التحويل');
