@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     const catalog = await fetchCatalog(true);
     const [products, inventories] = await Promise.all([queryAdminDocuments('branchProducts', 'branchId', 'EQUAL', branchId, 500), branchId === 'elobeid' ? Promise.all(catalog.map(async (item) => ({ id: item.id, data: await readDocument('products', item.id) ?? {} }))) : queryAdminDocuments('inventory', 'branchId', 'EQUAL', branchId, 500)]);
     const productMap = new Map(products.map((row) => [row.data.productId, row.data]));
-    const inventoryMap = new Map(inventories.map((row) => [row.data.productId, row.data]));
+    const inventoryMap = new Map(inventories.map((row) => [branchId === 'elobeid' ? row.id : row.data.productId, row.data]));
     const items = catalog.flatMap((item) => {
       const commercial = productMap.get(item.id), inventory = inventoryMap.get(item.id);
       const effectiveCommercial = commercial ?? (branchId === 'elobeid' ? inventory : undefined);
