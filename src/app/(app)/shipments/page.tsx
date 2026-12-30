@@ -87,7 +87,7 @@ export default function ShipmentsPage() {
         subtitle={loading ? undefined : `${num(branchShipments.length)} شحنة`}
         action={
           <div className="flex gap-2">
-            {shipments.data.length > 1 ? (
+            {branchShipments.length > 1 ? (
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -165,9 +165,11 @@ export default function ShipmentsPage() {
                         {num(members.length)} شحنات مدموجة
                       </span>
                       <span className="flex-1" />
-                      <span className="tnum text-[0.82rem] font-black text-brand-500">
-                        {money(combined.soldRevenue)}
-                      </span>
+                      {shipmentBranchId === 'elobeid' ? (
+                        <span className="tnum text-[0.82rem] font-black text-brand-500">
+                          {money(combined.soldRevenue)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -176,7 +178,8 @@ export default function ShipmentsPage() {
                   <ShipmentRow
                     key={shipment.id}
                     shipment={shipment}
-                    stats={stats.get(shipment.id)}
+                    stats={shipmentBranchId === 'elobeid' ? stats.get(shipment.id) : undefined}
+                    showStats={shipmentBranchId === 'elobeid'}
                     inGroup={Boolean(group)}
                     open={expanded === shipment.id}
                     selectable={mergeMode && !shipment.groupId}
@@ -248,7 +251,8 @@ export default function ShipmentsPage() {
         open={formOpen}
         onClose={() => setFormOpen(false)}
         shipment={editing}
-        existing={shipments.data}
+        existing={branchShipments}
+        branchId={shipmentBranchId}
       />
       <ReceiveSheet shipment={receiving} onClose={() => setReceiving(null)} />
     </>
@@ -313,14 +317,16 @@ function ShipmentRow({
               {shipment.supplier ? ` · ${shipment.supplier}` : ''}
             </span>
           </span>
-          <span className="shrink-0 text-left">
-            <span className="tnum block font-display text-num font-black text-brand-500">
-              {money(stats?.soldRevenue ?? 0)}
+          {showStats ? (
+            <span className="shrink-0 text-left">
+              <span className="tnum block font-display text-num font-black text-brand-500">
+                {money(stats?.soldRevenue ?? 0)}
+              </span>
+              <span className="tnum block text-[0.72rem] font-bold text-fg-3">
+                بيع {num(sold)} · باقي {num(remaining)}
+              </span>
             </span>
-            <span className="tnum block text-[0.72rem] font-bold text-fg-3">
-              بيع {num(sold)} · باقي {num(remaining)}
-            </span>
-          </span>
+          ) : null}
           <IconChevronDown
             className={`h-4 w-4 shrink-0 text-fg-3 transition-transform ${open ? 'rotate-180' : ''}`}
           />
