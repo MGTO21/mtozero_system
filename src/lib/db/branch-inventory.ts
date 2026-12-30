@@ -1,6 +1,6 @@
 'use client';
 
-import { collection, doc, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
+import { collection, doc, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, BranchInventory, BranchProduct, SizeStock } from '@/lib/types';
@@ -141,5 +141,35 @@ export async function applyBranchInventoryOperation(
       createdBy: actorUid, createdAt: serverTimestamp(),
     });
     return true;
+  });
+}
+
+
+/** Owner-managed commercial settings; prices are independent per branch. */
+export async function saveBranchProduct(
+  actor: { uid: string; role: string },
+  input: {
+    branchId: BranchId;
+    productId: string;
+    sellPrice: number;
+    lowStockThreshold: number;
+    isAvailable: boolean;
+  },
+): Promise<void> {
+  if (actor.role !== 'owner' || !actor.uid) {
+    throw new AppError('إعداد أسعار الفروع متاح للمالك فقط.');
+  }
+  if (!input.branchId || !input.productId
+    || !Number.isFinite(input.sellPrice) || input.sellPrice < 0
+    || !Number.isInteger(input.lowStockThreshold) || input.lowStockThreshold < 0) {
+    throw new AppError('بيانات سعر أو حد التنبيه غير صالحة.');
+  }
+  await setDoc(doc(db(), COL.branchProducts, branchProductId(input.branchId, input.productId)), {
+    branchId: input.branchId,
+    productId: input.productId,
+    sellPrice: input.sellPrice,
+    lowStockThreshold: input.lowStockThreshold,
+    isAvailable: input.isAvailable,
+    updatedAt: serverTimestamp(),
   });
 }
