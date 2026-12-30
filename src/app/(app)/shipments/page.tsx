@@ -199,7 +199,7 @@ export default function ShipmentsPage() {
                     }}
                     onUngroup={async () => {
                       try {
-                        await ungroupShipment(shipment, actor);
+                        await ungroupShipment(shipment, { ...actor, branchId: shipmentBranchId });
                         toast.success('أُخرجت الشحنة من المجموعة');
                       } catch (err) {
                         toast.error(errorMessage(err));
