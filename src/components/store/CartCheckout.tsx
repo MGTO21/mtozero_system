@@ -51,6 +51,7 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
     if (!mounted) return;
     let active = true;
     setBranchCatalogReady(false);
+    setBranchCatalog({});
     fetch(`/api/store/branch-catalog?branchId=${branchId}`, { cache: 'no-store' })
       .then(async (response) => { if (!response.ok) throw new Error('catalog unavailable'); return response.json() as Promise<{ items: Array<{ id: string; price: number; sizes: { size: string; state: string }[] }> }>; })
       .then((data) => { if (active) setBranchCatalog(Object.fromEntries(data.items.map((item) => [item.id, { price: item.price, sizes: item.sizes }]))); })
@@ -75,7 +76,7 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
       const order = await placeOrder(
         {
           branchId,
-          items: items.map((i) => ({ productId: i.productId, name: i.name, size: i.size, qty: i.qty, price: i.price })),
+          items: displayItems.map((i) => ({ productId: i.productId, name: i.name, size: i.size, qty: i.qty, price: i.price })),
           fulfilment,
           promoCode: form.promo,
           customer: { name: form.name, phone: form.phone, area: form.area, address: form.address, notes: form.notes },
