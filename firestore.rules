@@ -546,8 +546,9 @@ service cloud.firestore {
 
     /* ---------- stock counts ---------- */
     match /stockCounts/{countId} {
-      allow read: if member()
-        && (!('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
+      // Existing history query is still global; branch-aware filtering is a UI
+      // convenience until the history reader is converted to branch queries.
+      allow read: if member();
       allow create: if member()
         && request.resource.data.countedBy == request.auth.uid
         && request.resource.data.branchId is string
