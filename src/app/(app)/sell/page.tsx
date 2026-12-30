@@ -10,11 +10,12 @@ import { CustomerBlock, type CustomerSelection } from '@/components/sell/Custome
 import { SaleSuccess } from '@/components/sell/SaleSuccess';
 import { Button, Stepper } from '@/components/ui/Button';
 import { Pill } from '@/components/ui/DateRange';
-import { EmptyState, LoadingBlock } from '@/components/ui/Feedback';
+import { EmptyState, ErrorBlock, LoadingBlock } from '@/components/ui/Feedback';
 import { IconBoxes, IconChevronLeft, IconPlus, IconSearch } from '@/components/ui/Icons';
 import { useOnlineStatus } from '@/lib/hooks/useFirestore';
 import { errorMessage } from '@/lib/db/collections';
 import { availableSizes, productImage, totalStock, useProducts } from '@/lib/db/products';
+import { useBranchInventory, useBranchProducts } from '@/lib/db/branch-inventory';
 import { evaluatePromo, normalizeCode, usePromos } from '@/lib/db/promos';
 import { useSale, type CartLine, type RemainingStock } from '@/lib/db/sales';
 import { submitSale } from '@/lib/offline/operations';
@@ -41,6 +42,8 @@ function QuickSale() {
   const { data: products, loading } = useProducts();
   const { settings } = useSettings();
   const actor = useActor();
+  const { data: branchProducts, loading: branchProductsLoading, error: branchProductsError } = useBranchProducts(actor.branchId);
+  const { data: branchInventory, loading: branchInventoryLoading, error: branchInventoryError } = useBranchInventory(actor.branchId);
   const toast = useToast();
 
   const [productId, setProductId] = useState<string | null>(null);
@@ -66,10 +69,24 @@ function QuickSale() {
 
   const lastSale = useSale(lastSaleId);
 
-  const sellable = useMemo(
-    () => products.filter((p) => !p.isArchived && totalStock(p) > 0),
-    [products],
-  );
+  const sellable = useMemo(() => {
+    if (actor.branchId === 'elobeid') {
+      return products.filter((p) => !p.isArchived && totalStock(p) > 0);
+    }
+    return products.flatMap((product) => {
+      if (product.isArchived) return [];
+      const pricing = branchProducts.find((row) => row.productId === product.id);
+      const stock = branchInventory.find((row) => row.productId === product.id);
+      if (!pricing || !pricing.isAvailable || !stock) return [];
+      const branchProduct = {
+        ...product,
+        sellPrice: pricing.sellPrice,
+        lowStockThreshold: pricing.lowStockThreshold,
+        sizes: stock.sizes,
+      };
+      return totalStock(branchProduct) > 0 ? [branchProduct] : [];
+    });
+  }, [products, actor.branchId, branchProducts, branchInventory]);
 
   const product = useMemo(
     () => sellable.find((p) => p.id === productId) ?? null,
@@ -261,7 +278,9 @@ function QuickSale() {
     [filtered, category],
   );
 
-  if (loading) return <LoadingBlock label="جاري تحميل المنتجات…" />;
+  if (loading || (actor.branchId !== 'elobeid' && (branchProductsLoading || branchInventoryLoading))) {
+    return <LoadingBlock label="جاري تحميل مخزون الفرع وأسعاره…" />;
+  }
 
   const options = product ? availableSizes(product) : [];
   const canConfirm = lines.length > 0 && !busy && (payment === 'paid' || Boolean(customer.name.trim()));
@@ -269,6 +288,8 @@ function QuickSale() {
 
   return (
     <div className="mx-auto max-w-3xl">
+      {actor.branchId !== 'elobeid' && branchProductsError ? <ErrorBlock message={branchProductsError} /> : null}
+      {actor.branchId !== 'elobeid' && branchInventoryError ? <ErrorBlock message={branchInventoryError} /> : null}
       {!product ? (
         /* ---------- step 1: pick the product ---------- */
         <section>
