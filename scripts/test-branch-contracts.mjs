@@ -365,3 +365,9 @@ test('El Obeid stock adjustments cannot consume or remove reserved online units'
   assert.match(products, /const reservedBySize = \(data\.reservedBySize/);
   assert.match(products, /physical < reserved/);
 });
+
+
+test('branch catalog uses product document IDs for legacy El Obeid stock records', () => {
+  const catalog = read('../src/app/api/store/branch-catalog/route.ts');
+  assert.match(catalog, /branchId === 'elobeid' \? row\.id : row\.data\.productId/);
+});
