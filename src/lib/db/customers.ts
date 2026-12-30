@@ -128,6 +128,17 @@ export async function ensureCustomer(
   if (!normalized) return null;
 
   const existing = await findCustomerByPhone(normalized, actor.branchId);
+  if (!existing) {
+    // Public cards are still keyed by phone (cards/{phone}). Until their key
+    // includes branch identity, creating a second branch record for the same
+    // phone would overwrite the first branch's public wallet card.
+    const samePhone = await getDocs(
+      query(collection(db(), COL.customers), where('phone', '==', normalized)),
+    );
+    if (samePhone.docs.some((item) => mapCustomer(item.id, item.data()).branchId !== actor.branchId)) {
+      throw new AppError('رقم الهاتف مسجّل في فرع آخر. دعم نفس الرقم في أكثر من فرع يحتاج تحديث بطاقة العميل أولاً.');
+    }
+  }
   if (existing) {
     // Keep the newest spelling of the name without touching money fields.
     if (input.name.trim() && input.name.trim() !== existing.name) {
