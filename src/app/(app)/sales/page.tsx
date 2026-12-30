@@ -60,7 +60,7 @@ export default function SalesPage() {
       );
   }, [sales, status, search, isOwner, branchId]);
   const totals = useMemo(() => summarize(visible), [visible]);
-  const open = visible.find((s) => s.id === openId) ?? sales.find((s) => s.id === openId) ?? null;
+  const open = visible.find((s) => s.id === openId) ?? null;
 
   function exportCsv() {
     const headers = [
