@@ -129,7 +129,7 @@ async function submit(
     // The attempt may still land server-side after we gave up on it; the
     // replay will then find the document and do nothing.
     enqueue(entry);
-    void syncOutbox(actor.uid);
+    void syncOutbox(actor.uid, actor.branchId);
     return { id, queued: true };
   }
 }
