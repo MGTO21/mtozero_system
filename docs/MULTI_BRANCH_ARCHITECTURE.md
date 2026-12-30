@@ -247,3 +247,8 @@ Customer phone uniqueness is scoped to the home branch. The same normalized phon
 Public wallet cards remain minimal and readable by exact document ID only. To preserve existing El Obeid links, `cards/{phone}` remains the El Obeid key. Other branches use `cards/{branchId}__{phone}`. Invoice and customer-list links include the branch in the `b` query parameter, and `/card` lets a visitor select the branch. After enabling this key format, the owner must run the existing publish-all-cards action to republish cards for non-El Obeid customers previously stored under phone-only keys. The migration deletes a legacy phone-only key only when no El Obeid customer shares that phone; shared phones retain the El Obeid key and get a separate prefixed card for the other branch.
 
 Referral codes generated for non-El Obeid branches include a branch tag to reduce cross-branch collisions. Referral redemption itself remains global and does not require the referrer and buyer to belong to the same branch.
+
+
+### Physical stock counts
+
+`/stocktake` supports owner branch selection and staff branch pinning. For non-El Obeid branches it reads `inventory`, applies count deltas to branch FIFO lots through `adjustBranchInventory`, and writes durable `stock_count` receipts. El Obeid remains on the legacy `products` path. Stock-count history is still globally readable while its legacy query remains unscoped; the screen filters displayed history by branch only. Emulator verification is outstanding.
