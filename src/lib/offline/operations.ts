@@ -182,6 +182,13 @@ function previewItems(cart: CartLine[]): SaleItem[] {
 }
 
 export async function submitSale(input: SaleSubmission, actor: Actor) {
+  // Sales still use the legacy shared products collection. Until the branch inventory
+  // cutover is complete, only El Obeid may sell through this path; this prevents a
+  // newly assigned branch from decrementing another branch's stock while offline
+  // or online. Keep the same guard in recordSale as a server-write boundary.
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('البيع لهذا الفرع غير مفعّل بعد. مخزون وأسعار الفروع لم تُربط بمسار البيع حتى الآن.');
+  }
   const lines = toSaleLines(input.cart);
   const { credit, paid, promo } = validateSale(
     {
