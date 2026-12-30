@@ -143,12 +143,16 @@ service cloud.firestore {
     match /inventory/{inventoryId} {
       allow read: if member() && canAccessBranch(resource.data.branchId);
       allow create: if member()
+        && exists(/databases/$(database)/documents/branches/$(request.resource.data.branchId))
+        && get(/databases/$(database)/documents/branches/$(request.resource.data.branchId)).data.isActive == true
         && canAccessBranch(request.resource.data.branchId)
         && request.resource.data.branchId is string
         && request.resource.data.productId is string
         && request.resource.data.sizes is list
         && request.resource.data.appliedOps is list;
       allow update: if member()
+        && exists(/databases/$(database)/documents/branches/$(resource.data.branchId))
+        && get(/databases/$(database)/documents/branches/$(resource.data.branchId)).data.isActive == true
         && canAccessBranch(resource.data.branchId)
         && request.resource.data.branchId == resource.data.branchId
         && request.resource.data.productId == resource.data.productId
