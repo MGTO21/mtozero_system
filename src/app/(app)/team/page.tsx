@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
 import { createEmployee, updateUser, useUsers } from '@/lib/db/users';
-import { setBranchManager, useBranches } from '@/lib/db/branches';
+import { initializeBranches, setBranchManager, useBranches } from '@/lib/db/branches';
 import { formatDate } from '@/lib/format';
 import { ROLE_LABEL, type AppUser, type BranchId, type Role } from '@/lib/types';
 
@@ -21,6 +21,15 @@ export default function TeamPage() {
   const actor = useActor();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+
+  async function setupBranches() {
+    try {
+      await initializeBranches({ uid: actor.uid });
+      toast.success('تم تجهيز سجلات الفرعين');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
 
   async function assignManager(branchId: BranchId, managerUid: string) {
     try {
@@ -58,7 +67,12 @@ export default function TeamPage() {
           مدير الفرع المستقبِل يستطيع اعتماد طلبات التحويل الواردة إليه، والمالك يستطيع الاعتماد أيضاً.
         </p>
         {branchesError ? <ErrorBlock message={branchesError} /> : null}
-        {branchesLoading ? <SkeletonRows count={2} /> : branches.map((branch) => {
+        {branchesLoading ? <SkeletonRows count={2} /> : branches.length === 0 ? (
+          <div className="mt-3">
+            <p className="text-[0.78rem] text-fg-3">لم تُنشأ سجلات الفروع بعد.</p>
+            <Button size="sm" variant="secondary" onClick={() => void setupBranches()}>تهيئة فرعي الأبيض وأم درمان</Button>
+          </div>
+        ) : branches.map((branch) => {
           const eligible = users.filter((user) => user.role === 'employee' && user.isActive && user.branchId === branch.id);
           return (
             <label key={branch.id} className="mt-3 flex flex-wrap items-center gap-2 text-[0.82rem] font-bold">
