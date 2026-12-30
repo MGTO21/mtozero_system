@@ -86,3 +86,11 @@ test('branch-filtered operational queries have composite indexes', () => {
   }
   assert.match(expenses, /where\('branchId', '==', scopedBranch\)/);
 });
+
+test('cross-branch wallet updates require a new matching referral in the same transaction', () => {
+  assert.match(customerRules, /lastReferralSaleId is string/);
+  assert.match(customerRules, /!exists\([\s\S]*referrals\/\$\(request\.resource\.data\.lastReferralSaleId\)\)/);
+  assert.match(customerRules, /getAfter\([\s\S]*referrals\/\$\(request\.resource\.data\.lastReferralSaleId\)\)[\s\S]*\.data\.referrerId == customerId/);
+  assert.match(customerRules, /request\.resource\.data\.creditBalance == resource\.data\.creditBalance \+ getAfter/);
+  assert.match(customers, /lastReferralSaleId: saleId/);
+});

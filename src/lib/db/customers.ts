@@ -248,6 +248,9 @@ export async function awardReferralIfDue(
       creditBalance: referrer.creditBalance + reward,
       creditEarned: referrer.creditEarned + reward,
       referralCount: referrer.referralCount + 1,
+      // Rules use this marker to require a matching new referral document in
+      // the same transaction before accepting a cross-branch wallet mutation.
+      lastReferralSaleId: saleId,
     };
     tx.update(referrerRef, next);
 

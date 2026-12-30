@@ -442,11 +442,21 @@ service cloud.firestore {
               'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
               'totalSpent', 'totalOrders', 'lastPurchaseAt'
             ]))
-          // Cross-branch referrals may only touch the referrer's wallet counters.
+          // Cross-branch wallet changes must be paired atomically with a new,
+          // valid referral document for this customer and sale.
           || (!canAccessBranch(dataBranch(resource.data))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'creditBalance', 'creditEarned', 'referralCount'
-            ]))
+              'creditBalance', 'creditEarned', 'referralCount', 'lastReferralSaleId'
+            ])
+            && request.resource.data.lastReferralSaleId is string
+            && !exists(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId))
+            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.referrerId == customerId
+            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.saleId == request.resource.data.lastReferralSaleId
+            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.referrerBranchId == dataBranch(resource.data)
+            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.reward is number
+            && request.resource.data.creditBalance == resource.data.creditBalance + getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.reward
+            && request.resource.data.creditEarned == resource.data.creditEarned + getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.reward
+            && request.resource.data.referralCount == resource.data.referralCount + 1)
         )
         && request.resource.data.referralCode == resource.data.referralCode
         && request.resource.data.phone == resource.data.phone
