@@ -44,6 +44,12 @@ service cloud.firestore {
       return isOwner() || (member() && profile().branchId == branchId);
     }
 
+    function isBranchManager(branchId) {
+      return member()
+        && exists(/databases/$(database)/documents/branches/$(branchId))
+        && get(/databases/$(database)/documents/branches/$(branchId)).data.managerUid == request.auth.uid;
+    }
+
     function canAccessTransfer(data) {
       return isOwner()
         || (member() && (
@@ -148,12 +154,49 @@ service cloud.firestore {
 
     match /stockTransfers/{transferId} {
       allow read: if member() && canAccessTransfer(resource.data);
-      allow create, update, delete: if false;
+      allow create: if member()
+        && request.resource.data.sourceBranchId is string
+        && request.resource.data.destinationBranchId is string
+        && request.resource.data.sourceBranchId != request.resource.data.destinationBranchId
+        && canAccessBranch(request.resource.data.sourceBranchId)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.lines is list;
+      allow update: if member()
+        && resource.data.sourceBranchId == request.resource.data.sourceBranchId
+        && resource.data.destinationBranchId == request.resource.data.destinationBranchId
+        && resource.data.requestedBy == request.resource.data.requestedBy
+        && resource.data.createdAt == request.resource.data.createdAt
+        && (
+          (resource.data.status == 'pending'
+            && request.resource.data.status == 'approved'
+            && (isOwner() || isBranchManager(resource.data.destinationBranchId))
+            && request.resource.data.approvedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lines', 'approvedBy', 'approvedByName', 'updatedAt']))
+          ||
+          (resource.data.status == 'approved'
+            && request.resource.data.status == 'shipped'
+            && canAccessBranch(resource.data.sourceBranchId)
+            && request.resource.data.shippedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lines', 'shippedBy', 'updatedAt']))
+          ||
+          ((resource.data.status == 'shipped' || resource.data.status == 'partially_received')
+            && (request.resource.data.status == 'partially_received' || request.resource.data.status == 'received')
+            && canAccessBranch(resource.data.destinationBranchId)
+            && request.resource.data.receivedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'lines', 'receivedBy', 'updatedAt']))
+        );
+      allow delete: if false;
     }
 
     match /stockTransferEvents/{eventId} {
       allow read: if member() && canAccessTransfer(resource.data);
-      allow create, update, delete: if false;
+      allow create: if member()
+        && request.resource.data.transferId is string
+        && request.resource.data.actorUid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId))
+        && canAccessTransfer(getAfter(/databases/$(database)/documents/stockTransfers/$(request.resource.data.transferId)).data);
+      allow update, delete: if false;
     }
 
     match /branchAuditLogs/{logId} {
