@@ -374,3 +374,11 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Order updates are limited in Firestore rules to valid forward workflow transitions and audit fields. Order lines, customer details, totals, prices, and branch ownership are immutable after creation; delivered status requires a saleId.
 
 - Public Firestore order creation is denied. All website orders must pass through `/api/orders`, which recalculates prices and availability server-side and writes with the service account. Keep the service-account key server-only.
+
+
+### Branch read isolation
+
+- New-branch employees are restricted by Firestore Rules to their own sales, debt payments, returns, expenses, shipments, shipment groups, and stock counts; the corresponding hooks add matching branch filters.
+- Referral reads are limited to records where the employee's branch is either the referrer or referred branch, preserving cross-branch referrals.
+- Owner reads remain global. El Obeid retains broad legacy reads until a verified backfill.
+- Customer reads remain broader for now because global referral-code lookup reads customer documents directly. Do not tighten customer rules until referral-code lookup is moved to a minimal public code index or trusted endpoint.

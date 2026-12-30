@@ -177,3 +177,17 @@ test('sale and cancellation metadata are accepted only for their matching termin
   assert.match(orderRules, /status == 'cancelled'[\s\S]*cancelReason == resource\.data\.cancelReason/);
   assert.match(orderRules, /status != 'cancelled'[\s\S]*cancelReason is string/);
 });
+
+test('new-branch employees cannot read other branches sales, money movements, stock history, or referrals', () => {
+  for (const collection of ['sales', 'debtPayments', 'returns', 'expenses', 'shipments', 'shipmentGroups', 'stockCounts']) {
+    const start = rules.indexOf(`match /${collection}/`);
+    const end = rules.indexOf('/* ----------', start);
+    assert.ok(start >= 0 && end > start, `missing rules section for ${collection}`);
+    assert.match(rules.slice(start, end), /allow read: if canReadBranchRecord\(resource\.data\)/, collection);
+  }
+  const referralRules = section(rules, 'match /referrals/{referralId}', '/* ---------- marketing campaigns');
+  assert.match(referralRules, /resource\.data\.referrerBranchId == profile\(\)\.branchId/);
+  assert.match(referralRules, /resource\.data\.referredBranchId == profile\(\)\.branchId/);
+  assert.match(customers, /where\('branchId', '==', scopedBranch\)/);
+  assert.match(customers, /where\('referrerBranchId', '==', scopedBranch\)[\s\S]*where\('referredBranchId', '==', scopedBranch\)/);
+});
