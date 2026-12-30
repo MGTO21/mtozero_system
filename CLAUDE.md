@@ -315,3 +315,7 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - `useSyncDriver` يستقبل `branchId: null` للمالك المركزي، ويطلب مزامنة Outbox لكل فرع نشط من `branches`؛ الموظف يزامن فرعه فقط.
 - كل عنصر Outbox يحتفظ بـ `branchId` الأصلي، ولا يجوز إعادة تعيينه عند تبديل سياق الواجهة.
 - هذا لا يعني اكتمال تحويل البيع والمخزون إلى مخزون الفروع؛ مسار البيع الحالي ما زال يعتمد `products` المشترك حتى cutover منفصل ومختبر.
+
+## Multi-branch sales safety gate
+
+The legacy sale UI and transaction still read and decrement the shared products collection. Until a complete branch-scoped sale cutover is implemented, submitSale and recordSale explicitly reject non-El Obeid actors. Do not remove this guard just to enable another branch: first wire branch pricing, branch inventory FIFO, returns, offline queue replay, and all sale-related reads/writes together, then verify with automated tests and Firestore Emulator.
