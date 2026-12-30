@@ -589,6 +589,10 @@ service cloud.firestore {
         && request.resource.data.referredId is string
         && request.resource.data.reward is number
         && request.resource.data.reward > 0
+        // The client cannot choose an arbitrary reward: it must match the owner's
+        // current shop-wide referral policy stored in settings/shop.
+        && exists(/databases/$(database)/documents/settings/shop)
+        && request.resource.data.reward == get(/databases/$(database)/documents/settings/shop).data.referralReward
         && canAccessSale(request.resource.data.saleId)
         && exists(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
         && exists(/databases/$(database)/documents/customers/$(request.resource.data.referredId))
