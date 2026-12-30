@@ -1,5 +1,5 @@
 import { invoiceNumber } from '@/lib/db/sale-math';
-import { adminConfigured, transactDocuments } from '@/lib/social/admin';
+import { adminConfigured, transactDocuments, type TransactionWrite } from '@/lib/social/admin';
 import { cleanCustomer, deliveryFeeFor, isOrderId, OrderProblem, type OrderRequest } from '@/lib/store/order-model';
 import { fetchCatalog, fetchStoreConfig } from '@/lib/store/server';
 
@@ -86,7 +86,7 @@ export async function POST(req: Request) {
         const reservedMap = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
         const reserved = Math.max(0, Math.floor(Number(reservedMap[line.size] ?? 0)));
         if (!size || physical - reserved < line.qty) throw new OrderProblem(`${product.name}: مقاس ${line.size} ما متوفر بالكمية المطلوبة في الفرع المختار.`);
-        const price = validCommercial ? Number(commercial.sellPrice) : legacyElObeidPrice;
+        const price = commercial && commercial.branchId === branchId && commercial.isAvailable !== false ? Number(commercial.sellPrice) : legacyElObeidPrice;
         if (!Number.isFinite(price) || price <= 0) throw new OrderProblem('سعر المنتج في الفرع غير مضبوط.');
         return { ...line, name: product.name, price };
       });
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
       const order = { branchId, number: invoiceNumber(body.id), status: 'new', items: priced, subtotal, deliveryFee, total: subtotal + deliveryFee,
         promoCode: typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '', fulfilment, customer,
         reservationExpiresAtMs: expiresAtMs, reservationStatus: 'active' };
-      const writes = inventoryPaths.map((path) => {
+      const writes: TransactionWrite[] = inventoryPaths.map((path) => {
         const current = docs.get(path)?.data ?? {};
         const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
