@@ -164,6 +164,7 @@ export async function ensureCustomer(
 
   await logActivity(actor, 'edited_user', `أضاف العميل "${name}" (${normalized})`);
   return mapCustomer(created.id, {
+    branchId: actor.branchId,
     name,
     phone: normalized,
     referralCode: makeReferralCode(name, normalized),
