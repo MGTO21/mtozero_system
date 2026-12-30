@@ -232,7 +232,7 @@ function CustomerRow({
   const toast = useToast();
   const wa = whatsappNumber(customer.phone);
   const inviteText = `السلام عليكم\nاستخدم كودي ${customer.referralCode} عند الشراء من MTOZERO.\nكل صاحب يشتري بيه = ${money(reward)} رصيد خصم.`;
-  const cardText = `أهلاً ${customer.name.trim().split(/\s+/)[0]}\nرصيدك عندنا ${money(customer.creditBalance)}، وكود الإحالة حقك ${customer.referralCode}.\nتقدر تشوفهم في أي وقت هنا:\n${wa ? cardUrlFor(wa) : ''}`;
+  const cardText = `أهلاً ${customer.name.trim().split(/\s+/)[0]}\nرصيدك عندنا ${money(customer.creditBalance)}، وكود الإحالة حقك ${customer.referralCode}.\nتقدر تشوفهم في أي وقت هنا:\n${wa ? cardUrlFor(wa, customer.branchId) : ''}`;
 
   return (
     <li className="surface p-3.5">
