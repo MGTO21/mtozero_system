@@ -221,10 +221,13 @@ export function useAuth(): AuthState {
 }
 
 /** Current actor stamped onto every write, for the activity log. */
-export function useActor(): { uid: string; name: string } {
+export function useActor(): { uid: string; name: string; branchId: BranchId } {
   const { profile, firebaseUser } = useAuth();
   return {
     uid: profile?.uid ?? firebaseUser?.uid ?? 'unknown',
     name: profile?.name ?? firebaseUser?.email ?? 'مستخدم',
+    // Until the owner branch switcher is implemented, central-owner operations
+    // remain explicitly bound to the original El Obeid branch.
+    branchId: profile?.branchId ?? 'elobeid',
   };
 }
