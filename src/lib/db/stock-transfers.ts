@@ -153,18 +153,19 @@ export async function shipStockTransfer(transferId: string, actor: TransferActor
       const sizes = Array.isArray(raw.sizes) ? raw.sizes as SizeStock[] : [];
       const sizeIndex = sizes.findIndex((row) => row.size === line.size);
       if (sizeIndex < 0) throw new AppError('المقاس ' + line.size + ' غير موجود في مخزون ' + line.productName + '.');
-      const current = sizes[sizeIndex]!;
+      const currentSizes = nextByProduct.get(line.productId) ?? sizes;
+      const currentIndex = currentSizes.findIndex((row) => row.size === line.size);
+      const current = currentSizes[currentIndex]!;
       if (current.qty < line.approvedQty) {
         throw new AppError('المتوفر من ' + line.productName + ' مقاس ' + line.size + ' هو ' + current.qty + ' فقط.');
       }
       const consumed = consumeFifo(current, line.approvedQty);
-      const updated = sizes.map((row, i) => i === sizeIndex ? reconcileSize({ ...row, lots: consumed.lots }) : row);
+      const updated = currentSizes.map((row, i) => i === currentIndex ? reconcileSize({ ...row, lots: consumed.lots }) : row);
       nextByProduct.set(line.productId, updated);
       return { ...line, shippedQty: line.approvedQty, receivedQty: 0, lots: consumed.taken };
     });
     for (let i = 0; i < productIds.length; i++) {
       const id = productIds[i]!;
-      const snap = snapshots[i]!;
       tx.update(refs[i]!, { sizes: nextByProduct.get(id), updatedAt: serverTimestamp() });
     }
     tx.update(transferRef, { status: 'shipped', lines, shippedBy: actor.uid, updatedAt: serverTimestamp() });
@@ -201,12 +202,15 @@ export async function receiveStockTransfer(
       throw new AppError('التحويل غير جاهز للاستلام.');
     }
     const requested = new Map<string, number>();
+    let totalReceived = 0;
     for (const item of quantities) {
       const qty = Math.floor(item.qty);
       if (qty < 0) throw new AppError('كمية الاستلام لا يمكن أن تكون سالبة.');
       const key = item.productId + '|' + item.size;
       requested.set(key, (requested.get(key) ?? 0) + qty);
+      totalReceived += qty;
     }
+    if (totalReceived <= 0) throw new AppError('أدخل كمية واحدة على الأقل للاستلام.');
     const changedLines = transfer.lines.map((line) => {
       const key = line.productId + '|' + line.size;
       const qty = requested.get(key) ?? 0;
