@@ -10,6 +10,8 @@ import { IconAlert, IconBoxes, IconCheck, IconSearch } from '@/components/ui/Ico
 import { PageHeader, SectionTitle } from '@/components/ui/PageHeader';
 import { errorMessage } from '@/lib/db/collections';
 import { useProducts } from '@/lib/db/products';
+import { useBranchInventory } from '@/lib/db/branch-inventory';
+import { useBranches } from '@/lib/db/branches';
 import {
   sizeAverageCost,
   useStockCounts,
@@ -20,15 +22,19 @@ import {
 import { submitCount } from '@/lib/offline/operations';
 import { formatDate, money, num } from '@/lib/format';
 import { useCategories } from '@/lib/db/categories';
-import type { Category } from '@/lib/types';
+import type { BranchId, Category } from '@/lib/types';
 
 type Scope = 'all' | Category;
 
 export default function StockTakePage() {
   const { data: products, loading, error } = useProducts();
-  const history = useStockCounts(8);
   const { isOwner } = useAuth();
   const actor = useActor();
+  const [ownerBranchId, setOwnerBranchId] = useState<BranchId>('elobeid');
+  const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
+  const countBranchId = isOwner ? ownerBranchId : actor.branchId;
+  const { data: branchInventory, loading: branchInventoryLoading, error: branchInventoryError } = useBranchInventory(countBranchId);
+  const history = useStockCounts(8);
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
 
@@ -39,15 +45,25 @@ export default function StockTakePage() {
   const [counted, setCounted] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
 
+  const countProducts = useMemo(() => {
+    if (countBranchId === 'elobeid') return products;
+    return products.flatMap((product) => {
+      if (product.isArchived) return [];
+      const inventory = branchInventory.find((row) => row.productId === product.id);
+      if (!inventory) return [];
+      return [{ ...product, sizes: inventory.sizes }];
+    });
+  }, [products, countBranchId, branchInventory]);
+
   const inScope = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products
+    return countProducts
       .filter((p) => !p.isArchived)
       .filter((p) => (scope === 'all' ? true : p.category === scope))
       .filter((p) =>
         q ? [p.name, p.brand, p.sku].filter(Boolean).join(' ').toLowerCase().includes(q) : true,
       );
-  }, [products, scope, search]);
+  }, [countProducts, scope, search]);
 
   /**
    * The full sheet. Every size starts equal to the system, so an untouched row is
@@ -83,7 +99,7 @@ export default function StockTakePage() {
       action: async () => {
         setBusy(true);
         try {
-          const result = await submitCount(draft, note, actor);
+          const result = await submitCount(draft, note, { ...actor, branchId: countBranchId });
           toast.success(
             result.queued
               ? `حُفظ جرد ${changed.length} مقاس على الجهاز — يُطبَّق عند عودة الشبكة`
@@ -101,7 +117,9 @@ export default function StockTakePage() {
   }
 
   if (error) return <ErrorBlock message={error} />;
-  if (loading) return <SkeletonRows count={5} />;
+  if (branchesError && isOwner) return <ErrorBlock message={branchesError} />;
+  if (branchInventoryError && countBranchId !== 'elobeid') return <ErrorBlock message={branchInventoryError} />;
+  if (loading || (isOwner && branchesLoading) || (countBranchId !== 'elobeid' && branchInventoryLoading)) return <SkeletonRows count={5} />;
 
   return (
     <>
@@ -109,6 +127,24 @@ export default function StockTakePage() {
         title="جرد المخزون"
         subtitle="عُدّ البضاعة فعلياً وصحّح الفرق"
       />
+      {isOwner ? (
+        <label className="mb-3 block text-[0.82rem] font-bold">
+          فرع الجرد
+          <select
+            className="field mt-1"
+            value={ownerBranchId}
+            onChange={(event) => {
+              setOwnerBranchId(event.target.value as BranchId);
+              setCounted({});
+              setNote('');
+            }}
+          >
+            {branches.filter((branch) => branch.isActive).map((branch) => (
+              <option key={branch.id} value={branch.id}>{branch.name}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
 
       <div className="surface mb-3 border-accent-500/40 p-3.5">
         <p className="text-[0.82rem] leading-relaxed text-fg-2">
@@ -215,11 +251,11 @@ export default function StockTakePage() {
         </div>
       )}
 
-      {history.data.length > 0 ? (
+      {history.data.filter((count) => count.branchId === countBranchId).length > 0 ? (
         <section className="surface mt-3 p-4">
           <SectionTitle>عمليات الجرد السابقة</SectionTitle>
           <ul className="divide-y divide-line ">
-            {history.data.map((count) => (
+            {history.data.filter((count) => count.branchId === countBranchId).map((count) => (
               <li key={count.id} className="flex items-center gap-2 py-2 text-[0.82rem]">
                 <span className="min-w-0 flex-1">
                   <span className="block font-bold">{count.note || 'جرد بدون ملاحظة'}</span>
