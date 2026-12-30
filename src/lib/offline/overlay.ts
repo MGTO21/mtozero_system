@@ -187,6 +187,7 @@ export function pendingPayments(entries: OutboxEntry[]): DebtPayment[] {
     if (!isOp(e, 'payment')) continue;
     out.push({
       id: e.id,
+      branchId: e.branchId,
       saleId: e.op.saleId,
       customerName: e.op.customerName,
       amount: e.op.amount,
@@ -206,6 +207,7 @@ export function pendingReturns(entries: OutboxEntry[]): SaleReturn[] {
     const op = e.op;
     out.push({
       id: e.id,
+      branchId: e.branchId,
       saleId: op.saleId,
       productId: op.productId,
       productName: op.productName,
