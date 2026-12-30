@@ -706,6 +706,12 @@ export async function recordReturn(
   actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<void> {
+  // Returns still restore stock into the legacy shared products collection.
+  // Keep the same cutover boundary as sales until branch inventory restoration
+  // can put the original consumed lots back into the sale's home branch.
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('المرتجعات لهذا الفرع غير مفعّلة بعد. لم يُربط إرجاع المخزون بمخزون الفروع.');
+  }
   const returnQty = Math.floor(qty);
   if (returnQty <= 0) throw new AppError('عدد القطع المرتجعة يجب أن يكون 1 على الأقل.');
 
