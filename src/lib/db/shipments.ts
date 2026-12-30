@@ -233,9 +233,8 @@ export async function applyReceive(
       // audit entries when two devices replay the same receive operation.
       const productReceived = productLines.reduce((sum, l) => sum + l.qty, 0);
       if (applied) received += productReceived;
-      // Also retry this deterministic audit write when the stock operation was
-      // already applied. The earlier activity write is best-effort and may have
-      // failed after the product transaction committed.
+      // Re-issue the deterministic best-effort audit write on replay. Activity
+      // logging is fire-and-forget and is not part of stock transaction atomicity.
       await logActivity(
         actor,
         'received_stock',
