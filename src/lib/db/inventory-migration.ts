@@ -57,7 +57,11 @@ export function buildElobeidInventoryCandidate(
     branchId: 'elobeid' as const,
     productId,
     sizes: normalizeStoredSizes(rawProduct),
-    appliedOps: [],
+    // Preserve legacy idempotency keys so an already-applied offline operation
+    // cannot be replayed as a second stock movement after cutover.
+    appliedOps: Array.isArray(rawProduct.appliedOps)
+      ? rawProduct.appliedOps.filter((id): id is string => typeof id === 'string')
+      : [],
     migrationVersion: 1,
     migrationSource: 'legacy-products-v1' as const,
     updatedAt: rawProduct.updatedAt ?? null,
