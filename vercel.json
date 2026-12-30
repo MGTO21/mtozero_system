@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/store/reservations/expire", "schedule": "*/5 * * * *" }
+  ]
+}
