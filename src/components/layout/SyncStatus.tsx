@@ -42,9 +42,8 @@ export function useSyncDriver(uid: string | undefined, branchId: BranchId | null
     () => branchId === null ? branches.filter((branch) => branch.isActive).map((branch) => branch.id) : branchId ? [branchId] : [],
     [branchId, branches],
   );
-  const branchKey = branchIds.join('|');
   useEffect(() => {
-    if (!uid || !branchKey) return;
+    if (!uid || branchIds.length === 0) return;
     const kick = () => branchIds.forEach((id) => void syncOutbox(uid, id));
     kick();
     const onVisible = () => {
@@ -56,13 +55,13 @@ export function useSyncDriver(uid: string | undefined, branchId: BranchId | null
       window.removeEventListener('online', kick);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [uid, branchKey]);
+  }, [uid, branchIds]);
 
   useEffect(() => {
-    if (!uid || !branchKey || pendingCount === 0) return;
+    if (!uid || branchIds.length === 0 || pendingCount === 0) return;
     const timer = window.setInterval(() => branchIds.forEach((id) => void syncOutbox(uid, id)), 20000);
     return () => window.clearInterval(timer);
-  }, [uid, branchKey, pendingCount]);
+  }, [uid, branchIds, pendingCount]);
 }
 
 /**
