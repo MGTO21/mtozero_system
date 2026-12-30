@@ -251,7 +251,8 @@ test('expired website reservations have an authenticated scheduled cleanup', () 
   assert.match(cleanup, /transactDocuments\(/);
   assert.match(cleanup, /delivered \? 'consumed' : 'expired'/);
   const schedule = JSON.parse(read('../vercel.json'));
-  assert.ok(schedule.crons.some((cron) => cron.path === '/api/store/reservations/expire'));
+  assert.equal(schedule.schedules['website-reservation-expiry'].path, '/api/store/reservations/expire');
+  assert.equal(schedule.schedules['website-reservation-expiry'].requestMethod, 'GET');
 });
 
 
