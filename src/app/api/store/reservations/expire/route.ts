@@ -1,4 +1,4 @@
-import { adminConfigured, queryAdminDocuments, transactDocuments } from '@/lib/social/admin';
+import { adminConfigured, queryAdminDocuments, transactDocuments, type TransactionWrite } from '@/lib/social/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
       // A delivered order may still be queued on an offline device. Its sale transaction
       // consumes the reservation when sync reaches Firestore; never release it here.
       if (order?.status === 'delivered') return { result: 'deferred' as const, writes: [{ path: reservationPath, data: { expiresAtMs: Date.now() + 15 * 60 * 1000, updatedAt: new Date() }, updateMask: ['expiresAtMs', 'updatedAt'] }] };
-      const writes = inventoryPaths.flatMap((path) => {
+      const writes: TransactionWrite[] = inventoryPaths.flatMap((path) => {
         const current = docs.get(path)?.data;
         if (!current) return [];
         const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
