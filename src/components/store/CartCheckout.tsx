@@ -60,7 +60,10 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
     return () => { active = false; };
   }, [branchId, mounted]);
   const displayItems = items.map((item) => ({ ...item, price: branchCatalog[item.productId]?.price ?? item.price }));
-  const unavailableSizes = items.filter((item) => branchCatalog[item.productId]?.sizes.some((size) => size.size === item.size && size.state === 'out'));
+  const unavailableSizes = items.filter((item) => {
+    const size = branchCatalog[item.productId]?.sizes.find((entry) => entry.size === item.size);
+    return !size || size.state === 'out';
+  });
   const subtotal = cartSubtotal(displayItems);
   const delivery = deliveryFeeFor(config, subtotal, fulfilment);
   const total = subtotal + delivery;
