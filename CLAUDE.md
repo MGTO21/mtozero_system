@@ -382,3 +382,11 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Referral reads are limited to records where the employee's branch is either the referrer or referred branch, preserving cross-branch referrals.
 - Owner reads remain global. El Obeid retains broad legacy reads until a verified backfill.
 - Customer reads remain broader for now because global referral-code lookup reads customer documents directly. Do not tighten customer rules until referral-code lookup is moved to a minimal public code index or trusted endpoint.
+
+
+### Branch read isolation
+
+- New-branch employees are restricted by Firestore Rules to their own sales, debt payments, returns, expenses, shipments, shipment groups, and stock counts; the corresponding hooks add matching branch filters.
+- Referral reads are limited to records where the employee's branch is either the referrer or referred branch, preserving cross-branch referrals.
+- Owner reads remain global. El Obeid retains broad legacy reads until a verified backfill.
+- Customer reads remain broader for now because global referral-code lookup reads customer documents directly. Do not tighten customer rules until referral-code lookup is moved to a minimal public code index or trusted endpoint.

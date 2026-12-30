@@ -64,6 +64,13 @@ service cloud.firestore {
       return ('branchId' in data) ? data.branchId : 'elobeid';
     }
 
+    // El Obeid retains broad reads until legacy records are backfilled.
+    // Every other branch can read only its own operational records.
+    function canReadBranchRecord(data) {
+      return member()
+        && (isOwner() || profile().branchId == 'elobeid' || canAccessBranch(dataBranch(data)));
+    }
+
     function canAccessSale(saleId) {
       let sale = get(/databases/$(database)/documents/sales/$(saleId)).data;
       return canAccessBranch(dataBranch(sale));
@@ -304,7 +311,7 @@ service cloud.firestore {
 
     /* ---------- sales ---------- */
     match /sales/{saleId} {
-      allow read: if member();
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.soldBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -339,7 +346,7 @@ service cloud.firestore {
 
     /* ---------- debt repayments ---------- */
     match /debtPayments/{paymentId} {
-      allow read: if member();
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.receivedBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -350,7 +357,7 @@ service cloud.firestore {
 
     /* ---------- returns ---------- */
     match /returns/{returnId} {
-      allow read: if member();
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -361,7 +368,7 @@ service cloud.firestore {
 
     /* ---------- expenses ---------- */
     match /expenses/{expenseId} {
-      allow read: if member();
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.addedBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -375,9 +382,8 @@ service cloud.firestore {
 
     /* ---------- shipments ---------- */
     match /shipments/{shipmentId} {
-      // The current shipment list hook still reads the collection globally.
-      // Keep reads compatible until that query is branch-filtered.
-      allow read: if member();
+      // New-branch shipment history queries are branch-filtered; legacy El Obeid reads remain broad.
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
@@ -405,7 +411,7 @@ service cloud.firestore {
     }
 
     match /shipmentGroups/{groupId} {
-      allow read: if member();
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
@@ -602,7 +608,11 @@ service cloud.firestore {
 
     /* ---------- referrals ---------- */
     match /referrals/{referralId} {
-      allow read: if member();
+      allow read: if member()
+        && (isOwner()
+          || profile().branchId == 'elobeid'
+          || resource.data.referrerBranchId == profile().branchId
+          || resource.data.referredBranchId == profile().branchId);
       // A referral record must point to the actual first sale of the referred customer.
       // This keeps the cross-branch reward path without allowing arbitrary referral rows.
       allow create: if member()
@@ -645,9 +655,8 @@ service cloud.firestore {
 
     /* ---------- stock counts ---------- */
     match /stockCounts/{countId} {
-      // Existing history query is still global; branch-aware filtering is a UI
-      // convenience until the history reader is converted to branch queries.
-      allow read: if member();
+      // The history hook is branch-filtered for non-El Obeid employees.
+      allow read: if canReadBranchRecord(resource.data);
       allow create: if member()
         && request.resource.data.countedBy == request.auth.uid
         && request.resource.data.branchId is string
