@@ -98,11 +98,20 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
     case 'return':
       return recordReturn(op.saleId, op.itemIndex, op.qty, op.reason, entry.actor, options);
     case 'receive':
+      if (entry.actor.branchId !== 'elobeid') {
+        throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+      }
       await applyReceive(entry.id, op, entry.actor);
       return;
     case 'count':
+      if (entry.actor.branchId !== 'elobeid') {
+        throw new AppError('الجرد لهذا الفرع غير مفعّل بعد. مسار الجرد الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+      }
       return applyCount(entry.id, op, entry.actor, entry.at);
     case 'adjust':
+      if (entry.actor.branchId !== 'elobeid') {
+        throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+      }
       return applyAdjust(entry.id, op, entry.actor);
   }
 }
@@ -119,6 +128,22 @@ async function submit(
   id: string,
   actor: Actor,
 ): Promise<Submitted & { remaining?: RemainingStock }> {
+  // These legacy operations still mutate the shared products collection. Reject
+  // them before either an online write or an offline enqueue for a new branch.
+  if (actor.branchId !== 'elobeid') {
+    if (op.kind === 'return') {
+      throw new AppError('المرتجعات لهذا الفرع غير مفعّلة بعد. لم يُربط إرجاع المخزون بمخزون الفروع.');
+    }
+    if (op.kind === 'receive') {
+      throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+    }
+    if (op.kind === 'count') {
+      throw new AppError('الجرد لهذا الفرع غير مفعّل بعد. مسار الجرد الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+    }
+    if (op.kind === 'adjust') {
+      throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+    }
+  }
   const entry: OutboxEntry = { id, branchId: actor.branchId, at: Date.now(), actor, op, state: 'pending', attempts: 0 };
 
   if (!probablyOnline()) {
