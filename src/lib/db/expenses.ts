@@ -20,6 +20,7 @@ import { logActivity } from './activity';
 export function mapExpense(id: string, raw: Record<string, unknown>): Expense {
   return {
     id,
+    branchId: (raw.branchId as Expense['branchId']) ?? 'elobeid',
     title: String(raw.title ?? ''),
     amount: Number(raw.amount ?? 0),
     category: String(raw.category ?? 'أخرى'),
@@ -47,13 +48,14 @@ export function useExpensesBetween(from: Date | null, to: Date | null) {
 
 export async function addExpense(
   input: { title: string; amount: number; category: string; date: Date },
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: Expense['branchId'] },
 ): Promise<void> {
   if (!input.title.trim()) throw new AppError('عنوان المصروف مطلوب.');
   if (input.amount <= 0) throw new AppError('المبلغ يجب أن يكون أكبر من صفر.');
 
   await settle(
     setDoc(doc(collection(db(), COL.expenses)), {
+      branchId: actor.branchId,
       title: input.title.trim(),
       amount: input.amount,
       category: input.category,
