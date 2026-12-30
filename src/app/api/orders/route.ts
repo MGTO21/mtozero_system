@@ -1,6 +1,6 @@
 import { invoiceNumber } from '@/lib/db/sale-math';
 import { adminConfigured, transactDocuments } from '@/lib/social/admin';
-import { cleanCustomer, deliveryFeeFor, isOrderId, OrderProblem, priceItems, type OrderRequest } from '@/lib/store/order-model';
+import { cleanCustomer, deliveryFeeFor, isOrderId, OrderProblem, type OrderRequest } from '@/lib/store/order-model';
 import { fetchCatalog, fetchStoreConfig } from '@/lib/store/server';
 
 /**
