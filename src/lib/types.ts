@@ -613,6 +613,8 @@ export interface CreditGrant {
 
 export interface Expense {
   id: string;
+  /** Branch that owns this expense; legacy records belong to El Obeid. */
+  branchId: BranchId;
   title: string;
   amount: number;
   category: string;
