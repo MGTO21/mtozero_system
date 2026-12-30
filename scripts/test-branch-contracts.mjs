@@ -220,3 +220,35 @@ test('public order API bounds request size and rejects invalid fulfilment or lin
   assert.match(orderRoute, /body\.fulfilment !== 'delivery' && body\.fulfilment !== 'pickup'/);
   assert.match(orderRoute, /!Array\.isArray\(body\.items\)[\s\S]*body\.items\.length > 30/);
 });
+
+
+test('website checkout requires branch and atomically reserves branch stock at branch price', () => {
+  assert.match(orderRoute, /body\.branchId !== 'elobeid' && body\.branchId !== 'omdurman'/);
+  assert.match(orderRoute, /branchProducts\/\$\{branchId\}/);
+  assert.match(orderRoute, /inventory\/\$\{branchId\}/);
+  assert.match(orderRoute, /transactDocuments\(/);
+  assert.match(orderRoute, /physical - reserved < line\.qty/);
+  assert.match(orderRoute, /reservedBySize/);
+  assert.match(orderRoute, /commercial\.sellPrice/);
+  assert.match(orderRoute, /websiteReservations/);
+});
+
+test('branch checkout catalog exposes branch prices and available sizes', () => {
+  const branchCatalog = read('../src/app/api/store/branch-catalog/route.ts');
+  const checkout = read('../src/components/store/CartCheckout.tsx');
+  assert.match(branchCatalog, /queryAdminDocuments\('branchProducts'/);
+  assert.match(branchCatalog, /queryAdminDocuments\('inventory'/);
+  assert.match(branchCatalog, /reservedBySize/);
+  assert.match(checkout, /mtozero-store-branch-v1/);
+  assert.match(checkout, /branch-catalog\?branchId=/);
+});
+
+test('expired website reservations have an authenticated scheduled cleanup', () => {
+  const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
+  assert.match(cleanup, /authorization.*Bearer/);
+  assert.match(cleanup, /queryAdminDocuments\('websiteReservations'/);
+  assert.match(cleanup, /transactDocuments\(/);
+  assert.match(cleanup, /delivered \? 'consumed' : 'expired'/);
+  const schedule = JSON.parse(read('../vercel.json'));
+  assert.ok(schedule.crons.some((cron) => cron.path === '/api/store/reservations/expire'));
+});
