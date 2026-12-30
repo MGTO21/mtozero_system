@@ -30,9 +30,11 @@ export async function logActivity(
   actor: { uid: string; name: string },
   action: ActivityAction,
   details: string,
+  id?: string,
 ): Promise<void> {
   try {
-    void setDoc(doc(collection(db(), COL.activity)), {
+    const ref = id ? doc(db(), COL.activity, id) : doc(collection(db(), COL.activity));
+    void setDoc(ref, {
       userId: actor.uid,
       userName: actor.name,
       action,
