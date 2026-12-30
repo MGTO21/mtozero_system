@@ -73,7 +73,7 @@ export async function previewBranchDataMigration(
   }
 
   const firestore = db();
-  const [branchSnap, customerSnap, saleSnap, paymentSnap, returnSnap, expenseSnap, referralSnap, shipmentSnap, stockCountSnap, orderSnap, inventorySnap, branchProductSnap, transferSnap, transferEventSnap, productSnap] = await Promise.all([
+  const [branchSnap, customerSnap, saleSnap, paymentSnap, returnSnap, expenseSnap, referralSnap, shipmentSnap, stockCountSnap, orderSnap, inventorySnap, branchProductSnap, transferSnap, transferEventSnap, productSnap, restockSnap, shipmentGroupSnap, branchAuditSnap, stockReceiptSnap] = await Promise.all([
     getDocs(collection(firestore, COL.branches)),
     getDocs(collection(firestore, COL.customers)),
     getDocs(collection(firestore, COL.sales)),
@@ -89,6 +89,10 @@ export async function previewBranchDataMigration(
     getDocs(collection(firestore, COL.stockTransfers)),
     getDocs(collection(firestore, COL.stockTransferEvents)),
     getDocs(collection(firestore, COL.products)),
+    getDocs(collection(firestore, COL.restockRequests)),
+    getDocs(collection(firestore, COL.shipmentGroups)),
+    getDocs(collection(firestore, COL.branchAuditLogs)),
+    getDocs(collection(firestore, COL.stockOperationReceipts)),
   ]);
 
   const branches: BranchRecord[] = branchSnap.docs.map((doc) => ({
@@ -260,6 +264,10 @@ export async function previewBranchDataMigration(
       auditCollection('orders', orderSnap.docs, knownBranches),
       auditCollection('inventory', inventorySnap.docs, knownBranches),
       auditCollection('branchProducts', branchProductSnap.docs, knownBranches),
+      auditCollection('restockRequests', restockSnap.docs, knownBranches),
+      auditCollection('shipmentGroups', shipmentGroupSnap.docs, knownBranches),
+      auditCollection('branchAuditLogs', branchAuditSnap.docs, knownBranches),
+      auditCollection('stockOperationReceipts', stockReceiptSnap.docs, knownBranches),
     ],
     duplicatePhonesAcrossBranches,
     duplicatePhonesWithinBranch,
