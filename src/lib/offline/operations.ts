@@ -69,6 +69,7 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
 
       const input: SaleInput = {
         lines: op.lines,
+        reservationId: op.reservationId,
         customerName: op.customerName,
         customerPhone: op.customerPhone,
         customerId: customer?.id ?? null,
@@ -153,6 +154,7 @@ async function submit(
 /* ---------- what the screens call ---------- */
 
 export interface SaleSubmission {
+  reservationId?: string;
   cart: CartLine[];
   customerName: string;
   customerPhone: string;
@@ -214,6 +216,7 @@ export async function submitSale(input: SaleSubmission, actor: Actor) {
 
   const op: SaleOp = {
     kind: 'sale',
+    reservationId: input.reservationId,
     lines,
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
