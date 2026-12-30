@@ -285,3 +285,10 @@ test('website reservation documents are private and writable only by the server'
   assert.match(reservationRules, /allow list: if false/);
   assert.match(reservationRules, /allow create, update, delete: if false/);
 });
+
+
+test('website order submission uses the branch-adjusted cart snapshot for fallback messaging', () => {
+  const checkout = read('../src/components/store/CartCheckout.tsx');
+  assert.match(checkout, /items: displayItems\.map/);
+  assert.match(checkout, /unavailableSizes\.length > 0/);
+});
