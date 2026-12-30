@@ -427,7 +427,7 @@ service cloud.firestore {
 
     /* ---------- customers' public cards ---------- */
     match /cards/{phone} {
-      // A customer looks up their own card by phone number, without an account.
+      // A customer looks up a card by the exact branch-aware document ID, without an account.
       // Only a single, exactly-named card can be fetched: listing is refused, so
       // the collection cannot be dumped. The card holds a first name, the code
       // and the balance — nothing else about the customer.
