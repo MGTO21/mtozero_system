@@ -52,6 +52,16 @@ service cloud.firestore {
         ));
     }
 
+    // Legacy operational records without branchId belong to El Obeid.
+    function dataBranch(data) {
+      return ('branchId' in data) ? data.branchId : 'elobeid';
+    }
+
+    function canAccessSale(saleId) {
+      let sale = get(/databases/$(database)/documents/sales/$(saleId)).data;
+      return canAccessBranch(dataBranch(sale));
+    }
+
     /* ---------- users ---------- */
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isOwner());
@@ -136,7 +146,10 @@ service cloud.firestore {
     /* ---------- sales ---------- */
     match /sales/{saleId} {
       allow read: if member();
-      allow create: if member() && request.resource.data.soldBy == request.auth.uid;
+      allow create: if member()
+        && request.resource.data.soldBy == request.auth.uid
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId);
       // Updates cover debt repayments and returns.
       //
       // These guards used to name productId/size/qty/sellPrice/costPrice, which
@@ -153,6 +166,8 @@ service cloud.firestore {
       // each element, so line-level tampering is bounded by the app being the only
       // writer and by every change landing in activityLog — not by this rule.
       allow update: if member()
+        && canAccessBranch(dataBranch(resource.data))
+        && dataBranch(request.resource.data) == dataBranch(resource.data)
         && request.resource.data.soldBy == resource.data.soldBy
         && request.resource.data.createdAt == resource.data.createdAt
         && (
@@ -166,14 +181,22 @@ service cloud.firestore {
     /* ---------- debt repayments ---------- */
     match /debtPayments/{paymentId} {
       allow read: if member();
-      allow create: if member() && request.resource.data.receivedBy == request.auth.uid;
+      allow create: if member()
+        && request.resource.data.receivedBy == request.auth.uid
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId)
+        && canAccessSale(request.resource.data.saleId);
       allow update, delete: if false;
     }
 
     /* ---------- returns ---------- */
     match /returns/{returnId} {
       allow read: if member();
-      allow create: if member() && request.resource.data.createdBy == request.auth.uid;
+      allow create: if member()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId)
+        && canAccessSale(request.resource.data.saleId);
       allow update, delete: if false;
     }
 
