@@ -95,6 +95,7 @@ function compareExisting(
   }
 
   const rawSizes = Array.isArray(existing.sizes) ? existing.sizes : [];
+  if (!Array.isArray(existing.sizes)) issues.push('invalid_target_sizes');
   const actualBySize = new Map<string, Record<string, unknown>>();
   for (const row of rawSizes) {
     if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
@@ -108,9 +109,9 @@ function compareExisting(
     if (typeof targetRow.qty !== 'number' || !Number.isFinite(targetRow.qty) || targetRow.qty < 0 || !Number.isInteger(targetRow.qty)) {
       issues.push(`invalid_target_quantity:${size}`);
     }
-    if (targetRow.lots !== undefined && !Array.isArray(targetRow.lots)) {
+    if (!Array.isArray(targetRow.lots)) {
       issues.push(`invalid_target_lots:${size}`);
-    } else if (Array.isArray(targetRow.lots)) {
+    } else {
       targetRow.lots.forEach((lot, index) => {
         if (!lot || typeof lot !== 'object') {
           issues.push(`invalid_target_lot:${size}:${index}`);
@@ -187,6 +188,9 @@ export async function previewElobeidInventoryMigration(
     const counts = countSizes(sizes);
     const rawSizes = Array.isArray(raw.sizes) ? raw.sizes : [];
     const sourceIssues: string[] = [];
+    if (raw.sizes !== undefined && !Array.isArray(raw.sizes)) {
+      sourceIssues.push('invalid_legacy_sizes');
+    }
     const seenSizes = new Set<string>();
     for (const row of rawSizes) {
       if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
