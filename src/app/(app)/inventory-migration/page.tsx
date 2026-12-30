@@ -17,6 +17,8 @@ import { num } from '@/lib/format';
 const ISSUE_LABEL: Record<string, string> = {
   invalid_legacy_size_row: 'صف مقاس قديم غير صالح',
   invalid_legacy_sizes: 'قائمة المقاسات القديمة ليست في صيغة صحيحة',
+  legacy_quantity_lot_mismatch: 'كمية المقاس القديم لا تساوي مجموع دفعاته',
+  target_quantity_lot_mismatch: 'كمية المقاس المستهدف لا تساوي مجموع دفعاته',
   invalid_target_sizes: 'قائمة المقاسات المستهدفة ليست في صيغة صحيحة',
   migration_marker_missing_or_unknown: 'علامة الترحيل غير معروفة',
   target_branch_mismatch: 'الفرع المستهدف غير مطابق',
