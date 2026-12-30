@@ -8,6 +8,8 @@ const customers = read('../src/lib/db/customers.ts');
 const sales = read('../src/lib/db/sales.ts');
 const transfers = read('../src/lib/db/stock-transfers.ts');
 const outbox = read('../src/lib/offline/operations.ts');
+const expenses = read('../src/lib/db/expenses.ts');
+const indexes = JSON.parse(read('../firestore.indexes.json'));
 
 function section(source, start, end) {
   const from = source.indexOf(start);
@@ -75,4 +77,12 @@ test('new-branch data hooks add branch filters and wait for the profile', () => 
   assert.match(customerHooks, /where\('branchId', '==', scopedBranch\)/);
   assert.match(salesHooks, /if \(!profile \|\| !from \|\| !to\) return null/);
   assert.match(customerHooks, /if \(profile\)[\s\S]*\? query\(/);
+});
+
+test('branch-filtered operational queries have composite indexes', () => {
+  const groups = new Set(indexes.indexes.map((index) => index.collectionGroup));
+  for (const collection of ['sales', 'debtPayments', 'returns', 'expenses', 'customers']) {
+    assert.ok(groups.has(collection), `missing composite index for ${collection}`);
+  }
+  assert.match(expenses, /where\('branchId', '==', scopedBranch\)/);
 });
