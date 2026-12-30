@@ -662,7 +662,7 @@ export async function recordSale(
       });
     }
 
-    if (reservationRef) tx.update(reservationRef, { status: 'consumed', consumedAt: serverTimestamp() });
+    if (reservationRef) tx.update(reservationRef, { status: 'consumed', consumedAt: serverTimestamp(), saleId: saleRef.id });
 
     tx.set(saleRef, {
       branchId: actor.branchId,
@@ -680,6 +680,7 @@ export async function recordSale(
       soldBy: actor.uid,
       soldByName: actor.name,
       channel: input.channel,
+      ...(input.reservationId ? { websiteOrderId: input.reservationId } : {}),
       note: input.note?.trim() || null,
       // A replayed sale is dated when it happened on the shop floor; the sync
       // time is kept beside it for the audit trail.
