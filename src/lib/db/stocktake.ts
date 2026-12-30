@@ -96,7 +96,6 @@ export function countLines(draft: CountDraft[]): CountLineOp[] {
 async function shiftProduct(
   opId: string,
   productId: string,
-  productName: string,
   moves: { size: string; delta: number; cost: number; remove?: boolean }[],
   actorUid: string,
   operationType: 'stock_adjust' | 'stock_count' = 'stock_adjust',
@@ -149,7 +148,6 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
       await shiftProduct(
         opId,
         productId,
-        rows[0]!.productName,
         rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
         actor.uid,
         'stock_count',
@@ -176,9 +174,8 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
     });
   });
 
-  // The record is durable at this point. Re-issue the deterministic audit
-  // write on replay too: the first best-effort activity write may have failed
-  // after the stock and count record committed.
+  // The record is durable at this point. Re-issue the deterministic best-effort
+  // audit write on replay too; activity logging is not part of stock atomicity.
   await logActivity(
     actor,
     'stock_count',
@@ -216,7 +213,6 @@ export async function applyAdjust(opId: string, op: AdjustOp, actor: { uid: stri
   const applied = await shiftProduct(
     opId,
     op.productId,
-    op.productName,
     op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
     actor.uid,
   );
