@@ -3,7 +3,7 @@
 import { collection, doc } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import { db } from '@/lib/firebase';
-import type { Channel, PaymentStatus, SaleItem } from '@/lib/types';
+import type { BranchId, Channel, PaymentStatus, SaleItem } from '@/lib/types';
 
 /**
  * The device-side queue of operations that move money or stock.
@@ -129,6 +129,8 @@ export type OutboxState = 'pending' | 'conflict';
 export interface OutboxEntry<T extends OutboxOp = OutboxOp> {
   /** Document id the replay writes to — the idempotency key. */
   id: string;
+  /** Branch captured at the moment the operation was recorded. */
+  branchId: BranchId;
   /** When the seller did it, epoch millis. Becomes the record's date. */
   at: number;
   actor: { uid: string; name: string };
@@ -178,7 +180,12 @@ if (typeof window !== 'undefined') {
 }
 
 export function outboxEntries(): OutboxEntry[] {
-  return load();
+  return load().map((entry) => ({
+    ...entry,
+    // Existing v1 queue entries were created before branches existed and all
+    // belong to the original El Obeid shop.
+    branchId: entry.branchId ?? 'elobeid',
+  }));
 }
 
 export function enqueue<T extends OutboxOp>(entry: Omit<OutboxEntry<T>, 'state' | 'attempts'>): OutboxEntry<T> {
