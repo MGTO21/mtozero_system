@@ -72,6 +72,7 @@ export const NAV: NavItem[] = [
   { href: '/inventory-migration', label: 'معاينة ترحيل المخزون', icon: IconBoxes, section: 'admin', ownerOnly: true, hidden: true },
   { href: '/branch-data-migration', label: 'فحص بيانات الفروع', icon: IconClipboard, section: 'admin', ownerOnly: true, hidden: true },
   { href: '/branch-pricing', label: 'أسعار الفروع', icon: IconStore, section: 'admin', ownerOnly: true, hidden: true },
+  { href: '/branch-inventory', label: 'مخزون الفروع', icon: IconBoxes, section: 'stock', ownerOnly: true },
 ];
 
 export const SECTION_ORDER: NavSection[] = ['daily', 'stock', 'admin'];
