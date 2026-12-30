@@ -63,7 +63,7 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
       const customer = op.customerPhone.trim()
         ? await ensureCustomer(
             { name: op.customerName, phone: op.customerPhone, referredByCode: op.referredByCode },
-            entry.actor,
+            { ...entry.actor, branchId: entry.branchId },
           )
         : null;
 

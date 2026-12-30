@@ -390,3 +390,6 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Referral reads are limited to records where the employee's branch is either the referrer or referred branch, preserving cross-branch referrals.
 - Owner reads remain global. El Obeid retains broad legacy reads until a verified backfill.
 - Customer reads remain broader for now because global referral-code lookup reads customer documents directly. Do not tighten customer rules until referral-code lookup is moved to a minimal public code index or trusted endpoint.
+
+
+- Offline outbox entries store branchId separately from their actor. During replay, reconstruct the customer-operation actor with `{ ...entry.actor, branchId: entry.branchId }`; never infer the branch from the currently signed-in user.

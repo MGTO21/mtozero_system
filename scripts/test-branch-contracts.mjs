@@ -193,3 +193,7 @@ test('new-branch employees cannot read other branches sales, money movements, st
 });
 
 
+
+test('offline replay restores branch identity from the durable outbox entry when resolving customers', () => {
+  assert.match(outbox, /ensureCustomer\([\s\S]*\{ \.\.\.entry\.actor, branchId: entry\.branchId \}/);
+});
