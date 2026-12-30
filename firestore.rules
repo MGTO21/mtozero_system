@@ -420,8 +420,13 @@ service cloud.firestore {
 
     /* ---------- customers ---------- */
     match /customers/{customerId} {
+      // Every new customer is created inside the authenticated actor's branch.
+      // Referral rewards may still update a referrer in another branch; that
+      // cross-branch wallet mutation remains a separate trusted-backend gap.
       allow read: if member();
-      allow create: if member();
+      allow create: if member()
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId);
       // Anyone selling updates totals and spends credit; the referral chain and the
       // code itself are fixed at creation so credit cannot be farmed by editing.
       allow update: if member()
