@@ -243,9 +243,19 @@ export async function applyReceive(
         return true;
       });
 
-      // Counted outside the transaction body: Firestore retries that body on
-      // contention, which would otherwise count the same pieces twice.
-      if (applied) received += productLines.reduce((sum, l) => sum + l.qty, 0);
+      // Count and log outside the transaction body: Firestore may retry the
+      // callback. A stable per-product activity id also prevents duplicate
+      // audit entries when two devices replay the same receive operation.
+      if (applied) {
+        const productReceived = productLines.reduce((sum, l) => sum + l.qty, 0);
+        received += productReceived;
+        await logActivity(
+          actor,
+          'received_stock',
+          `استلم ${productReceived} قطعة من "${productLines[0]!.productName}" ضمن الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
+          `receive_${opId}_${productId}`,
+        );
+      }
     } catch (err) {
       // Keep going: the other products of the delivery still land, and the
       // operation stays queued so the failed one is retried.
@@ -253,13 +263,6 @@ export async function applyReceive(
     }
   }
 
-  if (received > 0) {
-    await logActivity(
-      actor,
-      'received_stock',
-      `استلم ${received} قطعة من الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
-    );
-  }
   if (firstError) throw firstError;
   return { received };
 }
