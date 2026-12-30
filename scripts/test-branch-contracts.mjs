@@ -141,7 +141,7 @@ test('website orders remain assigned to El Obeid until public branch checkout is
 test('new-branch order queues and histories are branch-scoped', () => {
   assert.match(storeOrders, /where\('branchId', '==', branchId\)/);
   assert.match(storeOrders, /where\('branchId', '==', scopedBranch\)/);
-  assert.match(orderPage, /useOrders\(actor\.branchId\)/);
+  assert.match(orderPage, /useOrders\(isOwner \? null : actor\.branchId\)/);
   assert.match(rules, /profile\(\)\.branchId == 'elobeid' \|\| resource\.data\.branchId == profile\(\)\.branchId/);
 });
 

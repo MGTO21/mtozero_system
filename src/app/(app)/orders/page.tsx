@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
 import { useConfirm } from '@/components/ui/Confirm';
@@ -37,7 +37,8 @@ const TONE: Record<OrderStatus, 'brand' | 'warn' | 'good' | 'muted'> = {
  */
 export default function OrdersPage() {
   const actor = useActor();
-  const { data: orders, loading, error } = useOrders(actor.branchId);
+  const { isOwner } = useAuth();
+  const { data: orders, loading, error } = useOrders(isOwner ? null : actor.branchId);
   const { data: products } = useProducts();
   const [filter, setFilter] = useState<Filter>('open');
   const [openId, setOpenId] = useState<string | null>(null);
