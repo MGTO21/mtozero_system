@@ -99,7 +99,7 @@ export default function OrdersPage() {
                     </span>
                   </p>
                   <p className="tnum truncate text-[0.8rem] font-semibold text-fg-3">
-                    {relativeTime(o.createdAt)} · {num(o.items.reduce((s, i) => s + i.qty, 0))} قطعة ·{' '}
+                    {relativeTime(o.createdAt)} · {o.branchId === 'omdurman' ? 'فرع أم درمان' : 'فرع الأبيض'} · {num(o.items.reduce((s, i) => s + i.qty, 0))} قطعة ·{' '}
                     {o.fulfilment === 'pickup' ? 'استلام من المحل' : o.customer.area || 'توصيل'}
                   </p>
                 </div>
@@ -202,7 +202,7 @@ function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; pr
   const closed = order.status === 'delivered' || order.status === 'cancelled';
 
   return (
-    <Sheet open onClose={onClose} tall title={`طلب ${order.number}`} subtitle={`${formatDateTime(order.createdAt)} · ${ORDER_STATUS_LABEL[order.status]}`}>
+    <Sheet open onClose={onClose} tall title={`طلب ${order.number}`} subtitle={`${order.branchId === 'omdurman' ? 'فرع أم درمان' : 'فرع الأبيض'} · ${formatDateTime(order.createdAt)} · ${ORDER_STATUS_LABEL[order.status]}`}>
       <section className="surface p-3.5">
         <p className="font-display text-[1.1rem] font-black">{order.customer.name}</p>
         <p dir="ltr" className="tnum text-right font-bold text-fg-2">
