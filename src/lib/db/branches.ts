@@ -1,6 +1,6 @@
 'use client';
 
-import { collection, doc, orderBy, query, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { collection, doc, orderBy, query, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { Branch, BranchId } from '@/lib/types';
@@ -36,18 +36,19 @@ export function useBranches() {
  */
 export async function initializeBranches(actor: { uid: string }): Promise<void> {
   if (!actor.uid) throw new AppError('تعذّر التحقق من حساب المستخدم.');
-  const batch = writeBatch(db());
-  for (const branch of INITIAL_BRANCHES) {
-    batch.set(
-      doc(db(), COL.branches, branch.id),
-      {
+  const firestore = db();
+  await runTransaction(firestore, async (tx) => {
+    const refs = INITIAL_BRANCHES.map((branch) => doc(firestore, COL.branches, branch.id));
+    const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+    snapshots.forEach((snapshot, index) => {
+      if (snapshot.exists()) return;
+      const branch = INITIAL_BRANCHES[index]!;
+      tx.set(refs[index]!, {
         ...branch,
         isActive: true,
         createdAt: serverTimestamp(),
         createdBy: actor.uid,
-      },
-      { merge: true },
-    );
-  }
-  await batch.commit();
+      });
+    });
+  });
 }
