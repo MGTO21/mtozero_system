@@ -14,7 +14,7 @@ export async function GET(req: Request) {
     if (row.data.status !== 'active' || typeof row.data.branchId !== 'string' || !Array.isArray(row.data.lines)) continue;
     const branchId = row.data.branchId;
     const lines = row.data.lines.filter((line): line is { productId: string; size: string; qty: number } => !!line && typeof line === 'object' && typeof (line as Record<string, unknown>).productId === 'string' && typeof (line as Record<string, unknown>).size === 'string' && Number.isSafeInteger((line as Record<string, unknown>).qty) && Number((line as Record<string, unknown>).qty) > 0);
-    const inventoryPaths = [...new Set(lines.map((line) => `inventory/${branchId}__${line.productId}`))];
+    const inventoryPaths = [...new Set(lines.map((line) => branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`))];
     const reservationPath = `websiteReservations/${row.id}`, orderPath = `orders/${row.id}`;
     const outcome = await transactDocuments([reservationPath, orderPath, ...inventoryPaths], (docs) => {
       const reservation = docs.get(reservationPath)?.data, order = docs.get(orderPath)?.data;
