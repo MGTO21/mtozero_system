@@ -18,7 +18,7 @@ const BRANCH_KEY = 'mtozero-card-branch';
  * The customer's own page, open to anyone without signing in: their wallet
  * balance, their referral code, and the offers running now.
  *
- * Looked up by phone number, as the owner chose. The card document behind it
+ * Looked up by phone and home branch. The card document behind it
  * holds only a first name, the code and the balance — nothing else about the
  * customer is reachable from here — and the rules allow fetching one card by
  * its exact number but never listing them.
