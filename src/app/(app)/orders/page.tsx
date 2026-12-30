@@ -36,7 +36,8 @@ const TONE: Record<OrderStatus, 'brand' | 'warn' | 'good' | 'muted'> = {
  * day's close and the customer list all update exactly as for a counter sale.
  */
 export default function OrdersPage() {
-  const { data: orders, loading, error } = useOrders();
+  const actor = useActor();
+  const { data: orders, loading, error } = useOrders(actor.branchId);
   const { data: products } = useProducts();
   const [filter, setFilter] = useState<Filter>('open');
   const [openId, setOpenId] = useState<string | null>(null);

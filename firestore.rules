@@ -527,12 +527,16 @@ service cloud.firestore {
       // A visitor can follow their own order by its (unguessable) id, but never
       // list orders — that would expose every customer's address.
       allow get: if true;
-      allow list: if member();
+      // El Obeid keeps the legacy global query until old orders are backfilled.
+      // Other branches must query only their own branch's orders.
+      allow list: if member()
+        && (isOwner() || profile().branchId == 'elobeid' || resource.data.branchId == profile().branchId);
       // Only a new order, in exactly this shape and within sane sizes, so the
       // collection cannot be used to store arbitrary data.
       allow create: if request.resource.data.keys().hasOnly(
-            ['number', 'status', 'items', 'subtotal', 'deliveryFee', 'total',
+            ['branchId', 'number', 'status', 'items', 'subtotal', 'deliveryFee', 'total',
              'promoCode', 'fulfilment', 'customer', 'createdAt'])
+        && request.resource.data.branchId in ['elobeid', 'omdurman']
         && request.resource.data.status == 'new'
         && request.resource.data.items is list
         && request.resource.data.items.size() > 0
@@ -552,7 +556,9 @@ service cloud.firestore {
         && request.resource.data.customer.notes.size() <= 300
         && request.resource.data.createdAt == request.time;
       // Staff move it through confirmed → out → delivered / cancelled.
-      allow update: if member();
+      allow update: if member()
+        && canAccessBranch(dataBranch(resource.data))
+        && dataBranch(request.resource.data) == dataBranch(resource.data);
       allow delete: if false;
     }
 

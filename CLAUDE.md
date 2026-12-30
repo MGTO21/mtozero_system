@@ -361,3 +361,12 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - سجل الإحالات للموظف في الفروع الجديدة يستعلم بفرعه كـ referrerBranchId أو referredBranchId، لذلك تبقى الإحالات العابرة للفروع مرئية للطرفين دون تحميل السجل العالمي كله. المالك والأبيض يبقيان على القراءة الشاملة حتى اكتمال ترحيل legacy.
 
 - Shipment code generation uses the full branch prefix outside El Obeid; this keeps codes unique across branch-local shipment history queries while preserving existing El Obeid codes.
+
+
+### Website order branch ownership
+
+- StoreOrder carries branchId; legacy orders without it map to El Obeid.
+- The public checkout currently creates El Obeid orders only. Do not accept a browser-supplied branchId until public catalog prices and availability are loaded from that branch's branchProducts/inventory.
+- Non-El Obeid staff order queries are filtered by branchId; order list rules and status updates enforce branch access. El Obeid retains its legacy broad query until historical orders are backfilled.
+- Delivering an order requires the actor's operational branch to match the order branch, preventing stock deduction from the wrong branch.
+- Branch choice and atomic online inventory reservation remain outstanding.

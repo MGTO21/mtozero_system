@@ -12,6 +12,9 @@ const outbox = read('../src/lib/offline/operations.ts');
 const expenses = read('../src/lib/db/expenses.ts');
 const shipments = read('../src/lib/db/shipments.ts');
 const stocktake = read('../src/lib/db/stocktake.ts');
+const storeOrders = read('../src/lib/db/store.ts');
+const orderPage = read('../src/app/(app)/orders/page.tsx');
+const orderRoute = read('../src/app/api/orders/route.ts');
 const indexes = JSON.parse(read('../firestore.indexes.json'));
 
 function section(source, start, end) {
@@ -128,4 +131,23 @@ test('stock transfer receiving validates partial quantities and preserves FIFO l
   assert.match(transfers, /status: complete \? 'received' : 'partially_received'/);
   assert.match(transfers, /costPrice: lot\.costPrice/);
   assert.match(transfers, /receivedAt: lot\.receivedAt/);
+});
+
+test('website orders remain assigned to El Obeid until public branch checkout is implemented', () => {
+  assert.match(orderRoute, /branchId: 'elobeid'/);
+  assert.match(storeOrders, /branchId: \(raw\.branchId as BranchId\) \?\? 'elobeid'/);
+});
+
+test('new-branch order queues and histories are branch-scoped', () => {
+  assert.match(storeOrders, /where\('branchId', '==', branchId\)/);
+  assert.match(storeOrders, /where\('branchId', '==', scopedBranch\)/);
+  assert.match(orderPage, /useOrders\(actor\.branchId\)/);
+  assert.match(rules, /profile\(\)\.branchId == 'elobeid' \|\| resource\.data\.branchId == profile\(\)\.branchId/);
+});
+
+test('order updates cannot cross branch boundaries or reassign an order', () => {
+  const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
+  assert.match(orderRules, /canAccessBranch\(dataBranch\(resource\.data\)\)/);
+  assert.match(orderRules, /dataBranch\(request\.resource\.data\) == dataBranch\(resource\.data\)/);
+  assert.match(storeOrders, /الطلب تابع لفرع مختلف/);
 });

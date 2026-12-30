@@ -460,6 +460,8 @@ export interface OrderItem {
 /** An order placed on the online store: orders/{id}. */
 export interface StoreOrder {
   id: string;
+  /** Operational branch that owns this order; legacy orders belong to El Obeid. */
+  branchId: BranchId;
   number: string;
   status: OrderStatus;
   items: OrderItem[];

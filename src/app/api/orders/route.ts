@@ -46,7 +46,9 @@ export async function POST(req: Request) {
     const customer = cleanCustomer(body.customer ?? {}, fulfilment);
     const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
     const deliveryFee = deliveryFeeFor(config, subtotal, fulfilment);
+    // Public checkout remains assigned to El Obeid until branch-specific catalog and pricing are live.
     const order = {
+      branchId: 'elobeid',
       number: invoiceNumber(body.id),
       status: 'new',
       items,

@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { db, isFirebaseConfigured } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { whatsappNumber } from '@/lib/format';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { submitSale } from '@/lib/offline/operations';
@@ -23,6 +24,7 @@ import { settle } from '@/lib/offline/write';
 import {
   DEFAULT_STORE,
   ORDER_STATUS_LABEL,
+  type BranchId,
   type CatalogItem,
   type OrderItem,
   type OrderStatus,
@@ -340,6 +342,7 @@ export function mapOrder(id: string, raw: Record<string, unknown>): StoreOrder {
   const customer = (raw.customer ?? {}) as Record<string, unknown>;
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     number: String(raw.number ?? invoiceNumber(id)),
     status: (raw.status as OrderStatus) ?? 'new',
     items: Array.isArray(raw.items) ? (raw.items as OrderItem[]) : [],
@@ -388,19 +391,28 @@ export function useOrder(id: string | null): { order: StoreOrder | null; loading
   return { order, loading };
 }
 
-export function useOrders() {
+export function useOrders(branchId: BranchId | null) {
   return useLiveQuery<StoreOrder>(
-    () => query(collection(db(), COL.orders), orderBy('createdAt', 'desc'), limit(300)),
-    [],
+    () => query(
+      collection(db(), COL.orders),
+      ...(branchId && branchId !== 'elobeid' ? [where('branchId', '==', branchId)] : []),
+      orderBy('createdAt', 'desc'),
+      limit(300),
+    ),
+    [branchId],
     mapOrder,
   );
 }
 
-/** New orders waiting for someone — for badges and the dashboard. */
+/** New orders waiting for someone — scoped to the signed-in employee's branch. */
 export function useNewOrderCount(): number {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<StoreOrder>(
-    () => query(collection(db(), COL.orders), where('status', '==', 'new')),
-    [],
+    () => profile
+      ? query(collection(db(), COL.orders), ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []), where('status', '==', 'new'))
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapOrder,
   );
   return useMemo(() => state.data.length, [state.data]);
@@ -408,9 +420,13 @@ export function useNewOrderCount(): number {
 
 /** The same count with its loading state — the order alert waits for the first real number. */
 export function useNewOrderState(): { count: number; loading: boolean } {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<StoreOrder>(
-    () => query(collection(db(), COL.orders), where('status', '==', 'new')),
-    [],
+    () => profile
+      ? query(collection(db(), COL.orders), ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []), where('status', '==', 'new'))
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapOrder,
   );
   return { count: state.data.length, loading: state.loading };
@@ -451,6 +467,7 @@ export async function deliverOrder(
   payment: { status: 'paid' | 'debt'; referralReward: number },
   actor: { uid: string; name: string },
 ): Promise<{ saleId: string; queued: boolean }> {
+  if (actor.branchId !== order.branchId) throw new AppError('الطلب تابع لفرع مختلف. افتح الطلب من حساب الفرع المسؤول عنه.');
   const cart = order.items.map((item) => {
     const product = products.find((p) => p.id === item.productId);
     if (!product) throw new AppError(`المنتج "${item.name}" ما موجود في المخزون.`);

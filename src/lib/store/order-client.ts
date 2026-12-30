@@ -96,6 +96,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   if (saved) {
     // The server's copy: prices from the live catalog, the phone as stored.
     return toOrder(id, {
+      branchId: saved.branchId === 'omdurman' ? 'omdurman' : 'elobeid',
       number: String(saved.number ?? invoiceNumber(id)),
       status: 'new',
       items: (saved.items as OrderItem[]) ?? [],
@@ -114,6 +115,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   const deliveryFee = deliveryFeeFor(config, subtotal, input.fulfilment);
   throw new OrderNotSentError(
     toOrder(id, {
+      branchId: 'elobeid',
       number: invoiceNumber(id),
       status: 'new',
       items,
