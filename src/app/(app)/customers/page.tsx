@@ -33,7 +33,10 @@ export default function CustomersPage() {
   const { data: customers, loading, error, denied } = useCustomers();
   const referrals = useReferrals();
   const { settings } = useSettings();
-  const { isOwner } = useAuth();
+  const { isOwner, profile } = useAuth();
+  const branchId = profile?.branchId ?? 'elobeid';
+  const branchCustomers = useMemo(() => customers.filter((customer) => isOwner || customer.branchId === branchId), [customers, isOwner, branchId]);
+  const branchReferrals = useMemo(() => referrals.data.filter((referral) => isOwner || referral.referrerBranchId === branchId || referral.referredBranchId === branchId), [referrals.data, isOwner, branchId]);
   const toast = useToast();
 
   const [search, setSearch] = useState('');
@@ -46,7 +49,7 @@ export default function CustomersPage() {
   async function publishCards() {
     setPublishing(true);
     try {
-      const count = await publishAllCards(customers);
+      const count = await publishAllCards(branchCustomers);
       toast.success(`جهزت بطاقات ${num(count)} عميل`);
     } catch (err) {
       toast.error(errorMessage(err, 'تعذّر تجهيز البطاقات.'));
@@ -58,16 +61,16 @@ export default function CustomersPage() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = q
-      ? customers.filter((c) => `${c.name} ${c.phone} ${c.referralCode}`.toLowerCase().includes(q))
-      : customers;
+      ? branchCustomers.filter((c) => `${c.name} ${c.phone} ${c.referralCode}`.toLowerCase().includes(q))
+      : branchCustomers;
     return [...filtered].sort((a, b) => {
       if (sort === 'spent') return b.totalSpent - a.totalSpent;
       if (sort === 'credit') return b.creditBalance - a.creditBalance;
       return (b.lastPurchaseAt?.toMillis() ?? 0) - (a.lastPurchaseAt?.toMillis() ?? 0);
     });
-  }, [customers, search, sort]);
+  }, [branchCustomers, search, sort]);
 
-  const totalCredit = customers.reduce((sum, c) => sum + c.creditBalance, 0);
+  const totalCredit = branchCustomers.reduce((sum, c) => sum + c.creditBalance, 0);
 
   function exportCsv() {
     downloadCsv(
@@ -91,9 +94,9 @@ export default function CustomersPage() {
     <>
       <PageHeader
         title="العملاء"
-        subtitle={loading ? undefined : `${num(customers.length)} عميل · أرصدة عند العملاء ${money(totalCredit)}`}
+        subtitle={loading ? undefined : `${num(branchCustomers.length)} عميل · أرصدة عند العملاء ${money(totalCredit)}`}
         action={
-          customers.length > 0 ? (
+          branchCustomers.length > 0 ? (
             <div className="flex gap-2">
               <Button variant="secondary" icon={<IconWhatsApp className="h-4 w-4" />} onClick={() => setBroadcast(true)}>
                 عرض جديد
@@ -160,7 +163,7 @@ export default function CustomersPage() {
         <ErrorBlock message={error} />
       ) : loading ? (
         <SkeletonRows count={4} />
-      ) : customers.length === 0 ? (
+      ) : branchCustomers.length === 0 ? (
         <div className="surface">
           <EmptyState
             icon={<IconUserCircle className="h-7 w-7" />}
@@ -186,14 +189,14 @@ export default function CustomersPage() {
         </ul>
       )}
 
-      {referrals.data.length > 0 ? (
+      {branchReferrals.length > 0 ? (
         <section className="surface mt-4 p-4">
           <h2 className="mb-2.5 flex items-center gap-2 text-[1.05rem]">
             <IconShare className="h-[1.1rem] w-[1.1rem] text-fg-3" />
             آخر الإحالات
           </h2>
           <ul className="divide-y divide-line ">
-            {referrals.data.slice(0, 8).map((r) => (
+            {branchReferrals.slice(0, 8).map((r) => (
               <li key={r.id} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1 text-[0.86rem] font-semibold">
                   <span className="font-bold">{r.referrerName}</span> جلب{' '}
