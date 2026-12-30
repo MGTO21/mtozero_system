@@ -370,3 +370,5 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Non-El Obeid staff order queries are filtered by branchId; order list rules and status updates enforce branch access. El Obeid retains its legacy broad query until historical orders are backfilled.
 - Delivering an order requires the actor's operational branch to match the order branch, preventing stock deduction from the wrong branch.
 - Branch choice and atomic online inventory reservation remain outstanding.
+
+- Order updates are limited in Firestore rules to valid forward workflow transitions and audit fields. Order lines, customer details, totals, prices, and branch ownership are immutable after creation; delivered status requires a saleId.

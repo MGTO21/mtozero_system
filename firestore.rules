@@ -556,9 +556,29 @@ service cloud.firestore {
         && request.resource.data.customer.notes.size() <= 300
         && request.resource.data.createdAt == request.time;
       // Staff move it through confirmed → out → delivered / cancelled.
+      // Staff may only advance the order workflow; customer, price, item,
+      // total, and branch ownership fields are immutable after placement.
       allow update: if member()
         && canAccessBranch(dataBranch(resource.data))
-        && dataBranch(request.resource.data) == dataBranch(resource.data);
+        && dataBranch(request.resource.data) == dataBranch(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'statusAt', 'handledByName', 'cancelReason', 'saleId'
+        ])
+        && request.resource.data.statusAt == request.time
+        && request.resource.data.handledByName is string
+        && request.resource.data.handledByName.size() <= 80
+        && (
+          (resource.data.status == 'new'
+            && request.resource.data.status in ['confirmed', 'cancelled'])
+          || (resource.data.status == 'confirmed'
+            && request.resource.data.status in ['out', 'delivered', 'cancelled'])
+          || (resource.data.status == 'out'
+            && request.resource.data.status in ['delivered', 'cancelled'])
+        )
+        && (request.resource.data.status != 'delivered'
+          || (request.resource.data.saleId is string && request.resource.data.saleId.size() > 0))
+        && (!('cancelReason' in request.resource.data)
+          || (request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() <= 200));
       allow delete: if false;
     }
 

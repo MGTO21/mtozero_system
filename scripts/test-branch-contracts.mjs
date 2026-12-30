@@ -153,3 +153,12 @@ test('order updates cannot cross branch boundaries or reassign an order', () => 
   assert.match(storeOrders, /const saleActor = \{ \.\.\.actor, branchId: order\.branchId \}/);
   assert.match(orderPage, /deliverOrder\(order, products,[\s\S]*actor, isOwner\)/);
 });
+
+test('order updates are limited to valid workflow transitions and audit fields', () => {
+  const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
+  assert.match(orderRules, /affectedKeys\(\)\.hasOnly\(\[[\s\S]*'status',[\s\S]*'saleId'/);
+  assert.match(orderRules, /resource\.data\.status == 'new'[\s\S]*request\.resource\.data\.status in \['confirmed', 'cancelled'\]/);
+  assert.match(orderRules, /resource\.data\.status == 'confirmed'[\s\S]*request\.resource\.data\.status in \['out', 'delivered', 'cancelled'\]/);
+  assert.match(orderRules, /resource\.data\.status == 'out'[\s\S]*request\.resource\.data\.status in \['delivered', 'cancelled'\]/);
+  assert.match(orderRules, /request\.resource\.data\.status != 'delivered'[\s\S]*request\.resource\.data\.saleId is string/);
+});
