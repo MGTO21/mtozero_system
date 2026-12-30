@@ -515,7 +515,20 @@ service cloud.firestore {
     match /websiteReservations/{reservationId} {
       allow get: if member() && (isOwner() || resource.data.branchId == profile().branchId);
       allow list: if false;
-      allow create, update, delete: if false;
+      // The delivery sale consumes this exact reservation in the same Firestore
+      // transaction. No browser can release or rewrite a hold independently.
+      allow update: if member()
+        && (isOwner() || resource.data.branchId == profile().branchId)
+        && resource.data.status == 'active'
+        && request.resource.data.status == 'consumed'
+        && request.resource.data.consumedAt == request.time
+        && request.resource.data.saleId is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'consumedAt', 'saleId'])
+        && existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
+        && getAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.websiteOrderId == reservationId
+        && getAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.branchId == resource.data.branchId
+        && getAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.channel == 'website';
+      allow create, delete: if false;
     }
 
     /* ---------- online store ---------- */
