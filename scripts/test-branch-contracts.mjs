@@ -293,3 +293,12 @@ test('website order submission uses the branch-adjusted cart snapshot for fallba
   assert.match(checkout, /items: displayItems\.map/);
   assert.match(checkout, /unavailableSizes\.length > 0/);
 });
+
+
+test('REST reservation transactions use field masks and do not rewrite unrelated Firestore fields', () => {
+  assert.match(admin, /updateMask\?: string\[\]/);
+  assert.match(admin, /updateMask: \{ fieldPaths: w\.updateMask \}/);
+  assert.match(orderRoute, /updateMask: \['reservedBySize', 'updatedAt'\]/);
+  const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
+  assert.match(cleanup, /updateMask: \['status', 'updatedAt'\]/);
+});
