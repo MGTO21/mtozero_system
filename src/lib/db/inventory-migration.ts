@@ -94,6 +94,11 @@ function compareExisting(
     issues.push('migration_marker_missing_or_unknown');
   }
 
+  if (existing.appliedOps !== undefined && (!Array.isArray(existing.appliedOps)
+    || existing.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
+    issues.push('invalid_target_applied_ops');
+  }
+
   const rawSizes = Array.isArray(existing.sizes) ? existing.sizes : [];
   if (!Array.isArray(existing.sizes)) issues.push('invalid_target_sizes');
   const actualBySize = new Map<string, Record<string, unknown>>();
@@ -198,6 +203,11 @@ export async function previewElobeidInventoryMigration(
     const sourceIssues: string[] = [];
     if (raw.sizes !== undefined && !Array.isArray(raw.sizes)) {
       sourceIssues.push('invalid_legacy_sizes');
+    }
+
+    if (raw.appliedOps !== undefined && (!Array.isArray(raw.appliedOps)
+      || raw.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
+      sourceIssues.push('invalid_legacy_applied_ops');
     }
     const seenSizes = new Set<string>();
     for (const row of rawSizes) {
