@@ -78,13 +78,15 @@ export async function POST(req: Request) {
         const commercial = docs.get(`branchProducts/${branchId}__${line.productId}`)?.data;
         const inventoryPath = branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`;
         const inventory = docs.get(inventoryPath)?.data;
-        if (!product || !commercial || commercial.branchId !== branchId || commercial.isAvailable === false || !inventory || (branchId !== 'elobeid' && inventory.branchId !== branchId)) throw new OrderProblem('المنتج غير متوفر في الفرع المختار حالياً.');
+        const validCommercial = commercial && commercial.branchId === branchId && commercial.isAvailable !== false;
+        const legacyElObeidPrice = branchId === 'elobeid' ? Number(inventory?.sellPrice ?? product?.price) : NaN;
+        if (!product || (!validCommercial && branchId !== 'elobeid') || (commercial && commercial.isAvailable === false) || !inventory || (branchId !== 'elobeid' && inventory.branchId !== branchId)) throw new OrderProblem('المنتج غير متوفر في الفرع المختار حالياً.');
         const size = (Array.isArray(inventory.sizes) ? inventory.sizes : []).find((row) => row && typeof row === 'object' && (row as Record<string, unknown>).size === line.size) as Record<string, unknown> | undefined;
         const physical = Math.max(0, Math.floor(Number(size?.qty ?? 0)));
         const reservedMap = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
         const reserved = Math.max(0, Math.floor(Number(reservedMap[line.size] ?? 0)));
         if (!size || physical - reserved < line.qty) throw new OrderProblem(`${product.name}: مقاس ${line.size} ما متوفر بالكمية المطلوبة في الفرع المختار.`);
-        const price = Number(commercial.sellPrice);
+        const price = validCommercial ? Number(commercial.sellPrice) : legacyElObeidPrice;
         if (!Number.isFinite(price) || price < 0) throw new OrderProblem('سعر المنتج في الفرع غير مضبوط.');
         return { ...line, name: product.name, price };
       });
