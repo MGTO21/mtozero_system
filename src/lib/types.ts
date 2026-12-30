@@ -554,6 +554,8 @@ export interface Expense {
 
 export interface AppUser {
   uid: string;
+  /** Operational branch; null is reserved for central owners. */
+  branchId?: BranchId | null;
   name: string;
   email: string;
   role: Role;
