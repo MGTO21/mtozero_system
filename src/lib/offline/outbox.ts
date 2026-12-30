@@ -31,6 +31,7 @@ export interface SaleLineOp {
 
 export interface SaleOp {
   kind: 'sale';
+  reservationId?: string;
   lines: SaleLineOp[];
   customerName: string;
   customerPhone: string;
