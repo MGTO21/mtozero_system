@@ -23,6 +23,9 @@ const DETAILS_KEY = 'mtozero-store-customer-v1';
 export function CartCheckout({ config }: { config: StoreConfig }) {
   const items = useCart();
   const [mounted, setMounted] = useState(false);
+  const [branchId, setBranchId] = useState<'elobeid' | 'omdurman'>('elobeid');
+  const [branchCatalog, setBranchCatalog] = useState<Record<string, { price: number; sizes: { size: string; state: string }[] }>>({});
+  const [branchCatalogReady, setBranchCatalogReady] = useState(false);
   const [fulfilment, setFulfilment] = useState<'delivery' | 'pickup'>('delivery');
   const [form, setForm] = useState({ name: '', phone: '', area: '', address: '', notes: '', promo: '' });
   const [busy, setBusy] = useState(false);
@@ -35,6 +38,8 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
   useEffect(() => {
     setMounted(true);
     try {
+      const savedBranch = window.localStorage.getItem('mtozero-store-branch-v1');
+      if (savedBranch === 'elobeid' || savedBranch === 'omdurman') setBranchId(savedBranch);
       const saved = JSON.parse(window.localStorage.getItem(DETAILS_KEY) ?? 'null');
       if (saved) setForm((f) => ({ ...f, ...saved, notes: '', promo: '' }));
     } catch {
@@ -42,7 +47,19 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
     }
   }, []);
 
-  const subtotal = cartSubtotal(items);
+  useEffect(() => {
+    if (!mounted) return;
+    let active = true;
+    setBranchCatalogReady(false);
+    fetch(`/api/store/branch-catalog?branchId=${branchId}`, { cache: 'no-store' })
+      .then(async (response) => { if (!response.ok) throw new Error('catalog unavailable'); return response.json() as Promise<{ items: Array<{ id: string; price: number; sizes: { size: string; state: string }[] }> }>; })
+      .then((data) => { if (active) setBranchCatalog(Object.fromEntries(data.items.map((item) => [item.id, { price: item.price, sizes: item.sizes }]))); })
+      .catch(() => { if (active) setBranchCatalog({}); })
+      .finally(() => { if (active) setBranchCatalogReady(true); });
+    return () => { active = false; };
+  }, [branchId, mounted]);
+  const displayItems = items.map((item) => ({ ...item, price: branchCatalog[item.productId]?.price ?? item.price }));
+  const subtotal = cartSubtotal(displayItems);
   const delivery = deliveryFeeFor(config, subtotal, fulfilment);
   const total = subtotal + delivery;
   const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
@@ -56,6 +73,7 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
     try {
       const order = await placeOrder(
         {
+          branchId,
           items: items.map((i) => ({ productId: i.productId, name: i.name, size: i.size, qty: i.qty, price: i.price })),
           fulfilment,
           promoCode: form.promo,
@@ -152,7 +170,7 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
           </div>
         ) : null}
         <ul className="surface perf-rows overflow-hidden">
-          {items.map((i) => (
+          {displayItems.map((i) => (
             <li key={`${i.productId}-${i.size}`} className="flex gap-3 p-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={i.image} alt="" className="h-24 w-20 shrink-0 rounded-card bg-sunken object-cover" />
@@ -186,6 +204,17 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
       <section className="lg:pt-[3.75rem]">
         <div className="surface space-y-4 p-4">
           <p className="font-display text-[1.2rem] font-black">بيانات الطلب</p>
+          <label className="block space-y-1.5 text-[0.9rem] font-bold">
+            <span>الفرع المطلوب</span>
+            <select value={branchId} onChange={(event) => {
+              const value = event.target.value === 'omdurman' ? 'omdurman' : 'elobeid';
+              setBranchId(value);
+              try { window.localStorage.setItem('mtozero-store-branch-v1', value); } catch {}
+            }} className="h-12 w-full rounded-card border border-line bg-page px-3">
+              <option value="elobeid">فرع الأبيض</option><option value="omdurman">فرع أم درمان</option>
+            </select>
+            <span className="block text-[0.78rem] font-normal text-fg-3">السعر والتوفر النهائيان حسب مخزون الفرع المختار، ويتم التحقق منهما عند تأكيد الطلب.</span>
+          </label>
 
           {config.pickupEnabled ? (
             <div className="seg" role="group" aria-label="طريقة الاستلام">
@@ -262,11 +291,13 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
               </button>
             </div>
           ) : null}
+          {!branchCatalogReady ? <p className="text-[0.82rem] text-fg-3">جاري تحميل أسعار ومخزون الفرع…</p> : null}
+          {branchCatalogReady && items.some((item) => !branchCatalog[item.productId]) ? <p className="text-[0.82rem] font-bold text-bad">بعض المنتجات غير متوفرة في الفرع المختار. اختار فرعاً آخر أو احذفها من السلة.</p> : null}
           {!config.acceptingOrders ? (
             <p className="rounded-card bg-warn/10 px-3 py-2 text-[0.9rem] font-bold text-warn">الطلبات متوقفة مؤقتاً — تواصل معانا واتساب.</p>
           ) : null}
 
-          <Button block size="lg" loading={busy} disabled={!config.acceptingOrders} onClick={() => void submit()} icon={<IconWhatsApp className="h-5 w-5" />}>
+          <Button block size="lg" loading={busy} disabled={!config.acceptingOrders || !branchCatalogReady || items.some((item) => !branchCatalog[item.productId])} onClick={() => void submit()} icon={<IconWhatsApp className="h-5 w-5" />}>
             أكّد الطلب
           </Button>
           <p className="text-center text-[0.78rem] text-fg-3">
