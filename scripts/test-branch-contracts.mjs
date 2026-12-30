@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const rules = read('../firestore.rules');
+const customers = read('../src/lib/db/customers.ts');
+const sales = read('../src/lib/db/sales.ts');
+const transfers = read('../src/lib/db/stock-transfers.ts');
+const outbox = read('../src/lib/offline/operations.ts');
+
+function section(source, start, end) {
+  const from = source.indexOf(start);
+  assert.notEqual(from, -1, `missing section: ${start}`);
+  const to = source.indexOf(end, from + start.length);
+  assert.notEqual(to, -1, `missing section end: ${end}`);
+  return source.slice(from, to);
+}
+
+const customerRules = section(rules, 'match /customers/{customerId}', '/* ---------- discount codes');
+const referralRules = section(rules, 'match /referrals/{referralId}', '/* ---------- marketing campaigns');
+const transferRules = section(rules, 'match /stockTransfers/{transferId}', 'match /stockTransferEvents/');
+
+test('new customers must be created in the authenticated branch', () => {
+  assert.match(customerRules, /allow create:[\s\S]*request\.resource\.data\.branchId is string/);
+  assert.match(customerRules, /canAccessBranch\(request\.resource\.data\.branchId\)/);
+});
+
+test('customer branch ownership is immutable and mutable fields are allow-listed', () => {
+  assert.match(customerRules, /dataBranch\(request\.resource\.data\) == dataBranch\(resource\.data\)/);
+  assert.match(customerRules, /affectedKeys\(\)\.hasOnly\([\s\S]*'name',[\s\S]*'creditBalance'/);
+  assert.match(customerRules, /!canAccessBranch\(dataBranch\(resource\.data\)\)[\s\S]*affectedKeys\(\)\.hasOnly\(\[[\s\S]*'creditBalance',[\s\S]*'creditEarned',[\s\S]*'referralCount'/);
+});
+
+test('referral records are tied to a real first sale and configured reward', () => {
+  assert.match(referralRules, /request\.resource\.data\.saleId == referralId/);
+  assert.match(referralRules, /request\.resource\.data\.reward == get\([\s\S]*settings\/shop[\s\S]*\.data\.referralReward/);
+  assert.match(referralRules, /canAccessSale\(request\.resource\.data\.saleId\)/);
+  assert.match(referralRules, /\.data\.customerId == request\.resource\.data\.referredId/);
+  assert.match(referralRules, /\.data\.totalOrders == 1/);
+  assert.match(referralRules, /allow update, delete: if false/);
+  assert.match(customers, /doc\(db\(\), COL\.referrals, saleId\)/);
+});
+
+test('cross-branch referral remains global and records both branch identities', () => {
+  assert.match(customers, /referrerBranchId: referrer\.branchId/);
+  assert.match(customers, /referredBranchId: customer\.branchId/);
+  assert.match(referralRules, /dataBranch\(get\([\s\S]*referredId[\s\S]*\.data\) == request\.resource\.data\.referredBranchId/);
+  assert.match(referralRules, /dataBranch\(get\([\s\S]*referrerId[\s\S]*\.data\) == request\.resource\.data\.referrerBranchId/);
+});
+
+test('transfer approval is restricted to owner or destination branch manager', () => {
+  assert.match(transferRules, /status == 'approved'[\s\S]*isOwner\(\) \|\| isBranchManager\(resource\.data\.destinationBranchId\)/);
+});
+
+test('sales and offline operations preserve the original branch identity', () => {
+  assert.match(sales, /branchId: actor\.branchId/);
+  assert.match(outbox, /branchId: actor\.branchId/);
+  assert.match(outbox, /entry\.branchId !== context\.branchId/);
+});
+
+test('legacy stock operations are blocked for non-El Obeid branches', () => {
+  assert.match(outbox, /if \(actor\.branchId !== 'elobeid'\)/);
+  assert.match(outbox, /استلام الشحنات لهذا الفرع غير مفعّل بعد/);
+  assert.match(outbox, /الجرد لهذا الفرع غير مفعّل بعد/);
+  assert.match(outbox, /تعديل المخزون لهذا الفرع غير مفعّل بعد/);
+});
