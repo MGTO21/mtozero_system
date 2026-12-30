@@ -35,7 +35,9 @@ export default function BranchPricingPage() {
           ))}
         </select>
       </label>
-      {branchesLoading || productsLoading || settingsLoading ? <SkeletonRows count={5} /> : (
+      {branchesLoading || productsLoading || settingsLoading ? <SkeletonRows count={5} /> : branches.length === 0 ? (
+        <ErrorBlock message="ما في سجلات للفروع. جهّز الأبيض وأم درمان من صفحة الفريق أولاً." />
+      ) : (
         <div className="space-y-2">
           {products.filter((product) => !product.isArchived).map((product) => (
             <BranchPriceRow
