@@ -89,15 +89,21 @@ export function makeReferralCode(name: string, phone: string): string {
   return `${letters}${digits}`;
 }
 
-/** Phone is the identity key — one person, one record, however they were typed in. */
-export async function findCustomerByPhone(phone: string): Promise<Customer | null> {
+/**
+ * Customer identity is scoped to a home branch. Read all matches for the phone
+ * so legacy documents without branchId still map to El Obeid before filtering.
+ */
+export async function findCustomerByPhone(
+  phone: string,
+  branchId: Customer['branchId'],
+): Promise<Customer | null> {
   const normalized = whatsappNumber(phone);
   if (!normalized) return null;
   const snap = await getDocs(
-    query(collection(db(), COL.customers), where('phone', '==', normalized), limit(1)),
+    query(collection(db(), COL.customers), where('phone', '==', normalized)),
   );
-  const first = snap.docs[0];
-  return first ? mapCustomer(first.id, first.data()) : null;
+  const match = snap.docs.find((item) => mapCustomer(item.id, item.data()).branchId === branchId);
+  return match ? mapCustomer(match.id, match.data()) : null;
 }
 
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
@@ -121,7 +127,7 @@ export async function ensureCustomer(
   const normalized = whatsappNumber(input.phone);
   if (!normalized) return null;
 
-  const existing = await findCustomerByPhone(normalized);
+  const existing = await findCustomerByPhone(normalized, actor.branchId);
   if (existing) {
     // Keep the newest spelling of the name without touching money fields.
     if (input.name.trim() && input.name.trim() !== existing.name) {
