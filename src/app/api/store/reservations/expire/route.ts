@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return json({ error: 'Unauthorized' }, 401);
   if (!adminConfigured()) return json({ error: 'Reservation cleanup is not configured.' }, 503);
   const expired = await queryAdminDocuments('websiteReservations', 'expiresAtMs', 'LESS_THAN_OR_EQUAL', Date.now(), 100);
-  let released = 0, consumed = 0, review = 0;
+  let released = 0, deferred = 0;
   for (const row of expired) {
     if (row.data.status !== 'active' || typeof row.data.branchId !== 'string' || !Array.isArray(row.data.lines)) continue;
     const branchId = row.data.branchId;
@@ -19,7 +19,10 @@ export async function GET(req: Request) {
     const outcome = await transactDocuments([reservationPath, orderPath, ...inventoryPaths], (docs) => {
       const reservation = docs.get(reservationPath)?.data, order = docs.get(orderPath)?.data;
       if (!reservation || reservation.status !== 'active') return { result: 'noop' as const, writes: [] };
-      const delivered = order?.status === 'delivered';
+      // A delivered order may still be queued on an offline device. Its sale transaction
+      // consumes the reservation when sync reaches Firestore; never release it here.
+      if (order?.status === 'delivered') return { result: 'deferred' as const, writes: [] };
+      const delivered = false;
       const writes = inventoryPaths.flatMap((path) => {
         const current = docs.get(path)?.data;
         if (!current) return [];
@@ -36,8 +39,7 @@ export async function GET(req: Request) {
       return { result: delivered ? 'consumed' as const : 'released' as const, writes };
     });
     if (outcome === 'released') released++;
-    if (outcome === 'consumed') consumed++;
-    if (outcome === 'review') review++;
+    if (outcome === 'deferred') deferred++;
   }
-  return json({ scanned: expired.length, released, consumed, needsReview: review });
+  return json({ scanned: expired.length, released, deferred });
 }
