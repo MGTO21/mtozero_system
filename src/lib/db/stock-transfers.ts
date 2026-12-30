@@ -90,6 +90,14 @@ export async function requestStockTransfer(
   const transferRef = doc(collection(db(), COL.stockTransfers));
   const eventRef = doc(db(), COL.stockTransferEvents, transferRef.id + '_requested');
   await runTransaction(db(), async (tx) => {
+    const sourceBranch = await tx.get(doc(db(), COL.branches, input.sourceBranchId));
+    const destinationBranch = await tx.get(doc(db(), COL.branches, input.destinationBranchId));
+    if (!sourceBranch.exists() || sourceBranch.data().isActive === false) {
+      throw new AppError('الفرع المرسل غير موجود أو غير نشط.');
+    }
+    if (!destinationBranch.exists() || destinationBranch.data().isActive === false) {
+      throw new AppError('الفرع المستقبِل غير موجود أو غير نشط.');
+    }
     tx.set(transferRef, {
       sourceBranchId: input.sourceBranchId,
       destinationBranchId: input.destinationBranchId,
