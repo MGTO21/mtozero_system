@@ -62,7 +62,7 @@ export async function createEmployee(
 
 export async function updateUser(
   user: AppUser,
-  patch: Partial<Pick<AppUser, 'name' | 'role' | 'phone' | 'canSeeProfit' | 'isActive'>>,
+  patch: Partial<Pick<AppUser, 'name' | 'role' | 'phone' | 'canSeeProfit' | 'isActive' | 'branchId'>>,
   actor: { uid: string; name: string },
 ): Promise<void> {
   if (user.uid === actor.uid && patch.role && patch.role !== 'owner')
@@ -72,7 +72,8 @@ export async function updateUser(
 
   await updateDoc(doc(db(), COL.users, user.uid), {
     ...patch,
-    ...(patch.role === 'owner' ? { canSeeProfit: true } : {}),
+    ...(patch.role === 'owner' ? { canSeeProfit: true, branchId: null } : {}),
+    ...(patch.role === 'employee' && user.role === 'owner' && patch.branchId === undefined ? { branchId: 'elobeid' } : {}),
   });
   await logActivity(actor, 'edited_user', `عدّل بيانات المستخدم "${user.name}"`);
 }
