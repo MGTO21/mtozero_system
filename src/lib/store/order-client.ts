@@ -133,7 +133,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
 
 /** The WhatsApp message the customer sends the shop, with every detail. */
 export function orderWhatsappText(order: StoreOrder, trackUrl: string): string {
-  const lines = [`طلب جديد من الموقع — رقم ${order.number}`, ''];
+  const lines = [`طلب جديد من الموقع — رقم ${order.number}`, `الفرع: ${order.branchId === 'omdurman' ? 'أم درمان' : 'الأبيض'}`, ''];
   for (const i of order.items) {
     lines.push(`• ${i.name} — مقاس ${i.size} × ${i.qty} = ${(i.price * i.qty).toLocaleString('en-US')} ج`);
   }
