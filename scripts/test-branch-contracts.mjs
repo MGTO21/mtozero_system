@@ -210,6 +210,6 @@ test('idempotent website order retries return the persisted order snapshot', () 
 test('website order pricing rejects fractional quantities and duplicate-line limit bypasses', () => {
   assert.match(orderModel, /Number\.isSafeInteger\(line\.qty\)/);
   assert.match(orderModel, /const quantities = new Map<string, number>\(\)/);
-  assert.match(orderModel, /if \\(qty > MAX_LINE_QTY\)/);
+  assert.match(orderModel, /if \(qty > MAX_LINE_QTY\)/);
   assert.match(orderModel, /return normalized\.map/);
 });
