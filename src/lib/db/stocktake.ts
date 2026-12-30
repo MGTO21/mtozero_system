@@ -185,14 +185,15 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
     return true;
   });
 
-  if (created) {
-    await logActivity(
-      actor,
-      'stock_count',
-      `جرد ${op.lines.length} مقاس — نقص بقيمة ${Math.round(shortage)} ج وزيادة ${Math.round(surplus)} ج`,
-      `stock_count_${opId}`,
-    );
-  }
+  // The record is durable at this point. Re-issue the deterministic audit
+  // write on replay too: the first best-effort activity write may have failed
+  // after the stock and count record committed.
+  await logActivity(
+    actor,
+    'stock_count',
+    `جرد ${op.lines.length} مقاس — نقص بقيمة ${Math.round(shortage)} ج وزيادة ${Math.round(surplus)} ج`,
+    `stock_count_${opId}`,
+  );
 }
 
 /**
@@ -227,10 +228,15 @@ export async function applyAdjust(opId: string, op: AdjustOp, actor: { uid: stri
     op.productName,
     op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
   );
-  if (applied) {
-    const summary = op.lines
-      .map((l) => (l.remove ? `حذف مقاس ${l.size}` : `${l.size}: ${l.delta > 0 ? '+' : ''}${l.delta}`))
-      .join('، ');
-    await logActivity(actor, 'stock_adjusted', `عدّل كميات "${op.productName}" — ${summary}`);
-  }
+  // Re-issue the same audit write on replay. If the stock transaction
+  // committed but the best-effort activity write failed, the retry repairs it.
+  const summary = op.lines
+    .map((l) => (l.remove ? `حذف مقاس ${l.size}` : `${l.size}: ${l.delta > 0 ? '+' : ''}${l.delta}`))
+    .join('، ');
+  await logActivity(
+    actor,
+    'stock_adjusted',
+    `عدّل كميات "${op.productName}" — ${summary}`,
+    `stock_adjusted_${opId}`,
+  );
 }
