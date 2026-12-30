@@ -15,7 +15,7 @@ import {
 import { num } from '@/lib/format';
 
 export default function BranchDataMigrationPage() {
-  const { isOwner } = useAuth();
+  const { isOwner, profile } = useAuth();
   const actor = useActor();
   const toast = useToast();
   const [preview, setPreview] = useState<BranchDataMigrationPreview | null>(null);
@@ -26,7 +26,7 @@ export default function BranchDataMigrationPage() {
     setLoading(true);
     setError('');
     try {
-      const result = await previewBranchDataMigration(actor);
+      const result = await previewBranchDataMigration({ uid: actor.uid, role: profile?.role ?? '' });
       setPreview(result);
       toast.success('اكتمل فحص بيانات الفروع — لم يتم تعديل أي بيانات');
     } catch (err) {
