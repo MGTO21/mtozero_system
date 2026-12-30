@@ -5,7 +5,7 @@ import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, BranchInventory, BranchProduct, SizeStock, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
-import { applyManualQty, markApplied, normalizeStoredSizes, wasApplied } from './products';
+import { applyManualQty, markApplied, normalizeStoredSizes, reconcileSize, wasApplied } from './products';
 
 /**
  * Stable document keys make the branch/product relationship unique without a
@@ -257,12 +257,8 @@ export async function receiveBranchInventory(
               receivedAt,
             };
             const index = sizes.findIndex((row) => row.size === line.size);
-            if (index < 0) sizes.push({ size: line.size, qty: line.qty, lots: [lot] });
-            else sizes[index] = {
-              ...sizes[index]!,
-              lots: [...sizes[index]!.lots, lot],
-              qty: sizes[index]!.qty + line.qty,
-            };
+            if (index < 0) sizes.push(reconcileSize({ size: line.size, qty: 0, lots: [lot] }));
+            else sizes[index] = reconcileSize({ ...sizes[index]!, lots: [...sizes[index]!.lots, lot] });
           }
           return { sizes };
         },
