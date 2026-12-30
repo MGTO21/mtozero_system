@@ -202,3 +202,16 @@ Omdurman is created only after the El Obeid migration is verified. No new branch
 - Analytics aggregate all available sales and products and assume one shop.
 
 These are architectural changes across the data model, rules, transaction boundaries, offline layer, and public store. They must be implemented as coordinated slices; adding a branch selector to the UI alone would be unsafe.
+
+
+## تنفيذ أساسيات مخزون الفروع والتحويلات
+
+أضيفت طبقة معاملات أولية إلى الكود:
+
+- `applyBranchInventoryOperation`: تعديل مخزون فرع محدد مع إيصال دائم داخل المعاملة نفسها.
+- `saveBranchProduct`: حفظ سعر البيع والتوفر وحد التنبيه لكل فرع، والمالك وحده يديرها.
+- `stock-transfers.ts`: إنشاء طلب تحويل، واعتماده بواسطة المالك أو مدير الفرع المستقبِل المحدد في `branches.managerUid`، وإرساله بخصم FIFO من المصدر، ثم استلامه كلياً أو جزئياً في الوجهة.
+- عند الإرسال تنتقل دفعات FIFO الأصلية وتكاليفها كما هي. النقل مصروف منفصل ولا يرفع تكلفة القطعة.
+- كل تغيير حالة يسجل حدثاً غير قابل للتعديل، والاستلام الجزئي يقبل operationId ثابتاً لمنع replay المكرر.
+
+هذه الخدمات ليست بعد موصولة بواجهات البيع والاستلام والجرد، ولا يوجد حتى الآن قطع كامل من مجموعة `products` القديمة. لذلك تظل طبقة انتقالية وليست إعلان جاهزية تعدد الفروع. راجع القسمين 21 و22 في `docs/TESTING.md` قبل تفعيلها.
