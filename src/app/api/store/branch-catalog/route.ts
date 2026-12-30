@@ -18,12 +18,14 @@ export async function GET(req: Request) {
       const effectiveCommercial = commercial ?? (branchId === 'elobeid' ? inventory : undefined);
       if (!effectiveCommercial || effectiveCommercial.isAvailable === false || !inventory) return [];
       const reserved = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
+      const price = Number(effectiveCommercial.sellPrice ?? item.price);
+      if (!Number.isFinite(price) || price <= 0) return [];
       const sizes = (Array.isArray(inventory.sizes) ? inventory.sizes : []).map((raw) => {
         const stock = raw as Record<string, unknown>;
         const qty = Math.max(0, Math.floor(Number(stock.qty ?? 0)) - Math.max(0, Math.floor(Number(reserved[String(stock.size)] ?? 0))));
         return { size: String(stock.size ?? ''), state: qty <= 0 ? 'out' : qty === 1 ? 'last' : 'in' };
       });
-      return [{ id: item.id, price: Number(effectiveCommercial.sellPrice ?? item.price), sizes }];
+      return [{ id: item.id, price, sizes }];
     });
     return Response.json({ branchId, items }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
