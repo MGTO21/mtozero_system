@@ -179,7 +179,7 @@ export async function ensureCustomer(
     branchId: actor.branchId,
     name,
     phone: normalized,
-    referralCode: makeReferralCode(name, normalized),
+    referralCode: makeReferralCode(name, normalized, actor.branchId),
     referredBy: referredBy?.id ?? null,
     referredByName: referredBy?.name ?? null,
   });
