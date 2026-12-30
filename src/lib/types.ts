@@ -233,6 +233,11 @@ export interface StockTransfer {
   approvedByName?: string | null;
   shippedBy?: string | null;
   receivedBy?: string | null;
+  rejectedBy?: string | null;
+  rejectedByName?: string | null;
+  rejectionReason?: string;
+  cancelledBy?: string | null;
+  cancelledByName?: string | null;
   note?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
