@@ -205,13 +205,17 @@ export async function shipStockTransfer(transferId: string, actor: TransferActor
  */
 export async function receiveStockTransfer(
   transferId: string,
+  operationId: string,
   quantities: Array<{ productId: string; size: string; qty: number }>,
   actor: TransferActor,
 ): Promise<void> {
   requireActor(actor);
   const transferRef = doc(db(), COL.stockTransfers, transferId);
-  const eventRef = doc(collection(db(), COL.stockTransferEvents));
+  if (!operationId) throw new AppError('معرّف عملية الاستلام غير صالح.');
+  const eventRef = doc(db(), COL.stockTransferEvents, transferId + '_receive_' + encodeURIComponent(operationId));
   await runTransaction(db(), async (tx) => {
+    const eventSnap = await tx.get(eventRef);
+    if (eventSnap.exists()) return;
     const transferSnap = await tx.get(transferRef);
     if (!transferSnap.exists()) throw new AppError('طلب التحويل غير موجود.');
     const transfer = mapTransfer(transferSnap.id, transferSnap.data());
@@ -302,6 +306,7 @@ export async function receiveStockTransfer(
       sourceBranchId: transfer.sourceBranchId,
       destinationBranchId: transfer.destinationBranchId,
       action: complete ? 'received' : 'partially_received',
+      operationId,
       actorUid: actor.uid,
       actorName: actor.name,
       createdAt: serverTimestamp(),
