@@ -277,3 +277,11 @@ test('website order delivery consumes its own hold and preserves other active ho
   assert.match(operations, /reservationId: op\.reservationId/);
   assert.match(store, /reservationId: order\.id/);
 });
+
+
+test('website reservation documents are private and writable only by the server', () => {
+  const reservationRules = section(rules, 'match /websiteReservations/{reservationId}', '/* ---------- online store');
+  assert.match(reservationRules, /allow get: if member\(\) && \(isOwner\(\) \|\| resource\.data\.branchId == profile\(\)\.branchId\)/);
+  assert.match(reservationRules, /allow list: if false/);
+  assert.match(reservationRules, /allow create, update, delete: if false/);
+});
