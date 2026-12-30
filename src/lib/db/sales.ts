@@ -537,7 +537,14 @@ export async function recordSale(
           throw new AppError(`المنتج "${productName}" غير متاح للبيع في هذا الفرع.`);
         }
         branchInventoryData = branchInventorySnap.data();
-        branchListPrice = Number(branchProductSnap.data().sellPrice ?? 0);
+        if (branchInventoryData.branchId !== actor.branchId || branchInventoryData.productId !== productId) {
+          throw new AppError('هوية مخزون الفرع غير متطابقة لهذا المنتج.');
+        }
+        const branchProductData = branchProductSnap.data();
+        if (branchProductData.branchId !== actor.branchId || branchProductData.productId !== productId) {
+          throw new AppError('هوية سعر الفرع غير متطابقة لهذا المنتج.');
+        }
+        branchListPrice = Number(branchProductData.sellPrice ?? 0);
         if (!Number.isFinite(branchListPrice) || branchListPrice <= 0) {
           throw new AppError(`لم يُحدد سعر بيع صالح للمنتج "${productName}" في هذا الفرع.`);
         }
@@ -813,6 +820,9 @@ export async function recordReturn(
       const inventorySnap = await tx.get(inventoryRef);
       if (!inventorySnap.exists()) throw new AppError('مخزون الفرع غير موجود لإرجاع القطعة.');
       const inventoryData = inventorySnap.data();
+      if (inventoryData.branchId !== fresh.branchId || inventoryData.productId !== line.productId) {
+        throw new AppError('هوية مخزون الفرع غير متطابقة لهذا المرتجع.');
+      }
       const sizes = normalizeStoredSizes(inventoryData);
       const index = sizes.findIndex((s) => s.size === line.size);
       const nextSizes =
