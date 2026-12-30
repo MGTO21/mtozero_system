@@ -57,6 +57,7 @@ export const NAV: NavItem[] = [
 
   { href: '/inventory', label: 'المخزون', icon: IconBoxes, section: 'stock' },
   { href: '/shipments', label: 'الشحنات', icon: IconShip, section: 'stock' },
+  { href: '/transfers', label: 'تحويلات الفروع', icon: IconShip, section: 'stock' },
   { href: '/stocktake', label: 'جرد المخزون', icon: IconClipboard, section: 'stock' },
   { href: '/waiting', label: 'منتظرين التوفير', icon: IconHourglass, section: 'stock' },
 
