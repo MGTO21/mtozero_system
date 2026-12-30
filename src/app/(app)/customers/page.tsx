@@ -327,7 +327,7 @@ function BroadcastSheet({
     'وصلنا جديد في MTOZERO 🔥\nمقاسات كاملة وأسعار مميزة.\nتواصل معنا للحجز قبل النفاد.',
   );
 
-  const reachable = branchCustomers.filter((c) => whatsappNumber(c.phone));
+  const reachable = customers.filter((c) => whatsappNumber(c.phone));
 
   return (
     <Sheet
