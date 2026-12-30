@@ -58,11 +58,6 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
 
   switch (op.kind) {
     case 'sale': {
-      // Reject unsupported branches before resolving/creating a customer. This also
-      // protects legacy outbox entries created before the submitSale UI guard existed.
-      if (entry.actor.branchId !== 'elobeid') {
-        throw new AppError('البيع لهذا الفرع غير مفعّل بعد. مخزون وأسعار الفروع لم تُربط بمسار البيع حتى الآن.');
-      }
       // The customer is resolved here, at the moment the sale actually lands,
       // so a customer typed in offline is matched or created against the server.
       const customer = op.customerPhone.trim()
@@ -131,9 +126,6 @@ async function submit(
   // These legacy operations still mutate the shared products collection. Reject
   // them before either an online write or an offline enqueue for a new branch.
   if (actor.branchId !== 'elobeid') {
-    if (op.kind === 'return') {
-      throw new AppError('المرتجعات لهذا الفرع غير مفعّلة بعد. لم يُربط إرجاع المخزون بمخزون الفروع.');
-    }
     if (op.kind === 'receive') {
       throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
     }
@@ -212,13 +204,6 @@ function previewItems(cart: CartLine[]): SaleItem[] {
 }
 
 export async function submitSale(input: SaleSubmission, actor: Actor) {
-  // Sales still use the legacy shared products collection. Until the branch inventory
-  // cutover is complete, only El Obeid may sell through this path; this prevents a
-  // newly assigned branch from decrementing another branch's stock while offline
-  // or online. Keep the same guard in recordSale as a server-write boundary.
-  if (actor.branchId !== 'elobeid') {
-    throw new AppError('البيع لهذا الفرع غير مفعّل بعد. مخزون وأسعار الفروع لم تُربط بمسار البيع حتى الآن.');
-  }
   const lines = toSaleLines(input.cart);
   const { credit, paid, promo } = validateSale(
     {
