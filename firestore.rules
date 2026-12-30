@@ -554,10 +554,17 @@ service cloud.firestore {
           || (resource.data.status == 'out'
             && request.resource.data.status in ['delivered', 'cancelled'])
         )
+        && (request.resource.data.status == 'delivered'
+          || !('saleId' in request.resource.data)
+          || request.resource.data.saleId == resource.data.saleId)
         && (request.resource.data.status != 'delivered'
           || (request.resource.data.saleId is string && request.resource.data.saleId.size() > 0))
-        && (!('cancelReason' in request.resource.data)
-          || (request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() <= 200));
+        && (request.resource.data.status == 'cancelled'
+          || !('cancelReason' in request.resource.data)
+          || request.resource.data.cancelReason == resource.data.cancelReason)
+        && (request.resource.data.status != 'cancelled'
+          || (request.resource.data.cancelReason is string && request.resource.data.cancelReason.size() > 0
+            && request.resource.data.cancelReason.size() <= 200));
       allow delete: if false;
     }
 

@@ -169,3 +169,11 @@ test('public clients cannot bypass server-side order validation', () => {
   assert.match(orderRoute, /priceItems\(body\.items/);
   assert.match(orderRoute, /createDocument\('orders', body\.id/);
 });
+
+test('sale and cancellation metadata are accepted only for their matching terminal states', () => {
+  const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
+  assert.match(orderRules, /status == 'delivered'[\s\S]*saleId == resource\.data\.saleId/);
+  assert.match(orderRules, /status != 'delivered'[\s\S]*saleId is string/);
+  assert.match(orderRules, /status == 'cancelled'[\s\S]*cancelReason == resource\.data\.cancelReason/);
+  assert.match(orderRules, /status != 'cancelled'[\s\S]*cancelReason is string/);
+});
