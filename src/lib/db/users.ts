@@ -4,7 +4,7 @@ import { createUserWithEmailAndPassword, signOut as signOutSecondary } from 'fir
 import { collection, doc, orderBy, query, serverTimestamp, setDoc, updateDoc, type Timestamp } from 'firebase/firestore';
 import { db, secondaryAuth } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
-import type { AppUser, Role } from '@/lib/types';
+import type { AppUser, BranchId, Role } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 
@@ -14,6 +14,7 @@ export function mapUser(id: string, raw: Record<string, unknown>): AppUser {
     name: String(raw.name ?? 'مستخدم'),
     email: String(raw.email ?? ''),
     role: (raw.role as Role) === 'owner' ? 'owner' : 'employee',
+    branchId: (raw.role as Role) === 'owner' ? null : ((raw.branchId as BranchId) || 'elobeid'),
     phone: (raw.phone as string) || undefined,
     canSeeProfit: raw.canSeeProfit === true || (raw.role as Role) === 'owner',
     isActive: raw.isActive !== false,
@@ -30,7 +31,7 @@ export function useUsers() {
  * runs on a secondary Firebase app instance which is signed out immediately after.
  */
 export async function createEmployee(
-  input: { name: string; email: string; password: string; phone?: string; role: Role; canSeeProfit: boolean },
+  input: { name: string; email: string; password: string; phone?: string; role: Role; canSeeProfit: boolean; branchId?: BranchId },
   actor: { uid: string; name: string },
 ): Promise<void> {
   if (!input.name.trim()) throw new AppError('اسم المستخدم مطلوب.');
@@ -46,6 +47,7 @@ export async function createEmployee(
       name: input.name.trim(),
       email: input.email.trim(),
       role: input.role,
+      branchId: input.role === 'owner' ? null : (input.branchId ?? 'elobeid'),
       phone: input.phone?.trim() || null,
       canSeeProfit: input.role === 'owner' ? true : input.canSeeProfit,
       isActive: true,
