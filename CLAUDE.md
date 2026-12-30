@@ -324,9 +324,9 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Offline sale and return entries preserve their original branchId and replay through the same branch-aware transaction. A sale document or return document with the same operation id makes a retry a no-op.
 - The receipt rules allow operation types `sale` and `return` only when the after-state inventory contains the operation id. Do not remove receipts or `appliedOps`.
 - Shipment receiving and physical stock counts now write to branch `inventory` for non-El Obeid actors, preserving FIFO lots and durable receipts. The owner selects a shipment branch; employee shipments stay on their assigned branch. Product-form stock adjustment still uses the legacy products path and remains blocked for non-El Obeid actors. The `stockCounts`, `shipments`, and `shipmentGroups` list reads remain broad temporarily because their existing hooks load whole collections; the pages filter display by branch, which is not an authorization boundary.
-- No Firebase Emulator run has yet verified these transactions or rules. Do not claim production readiness; test cases 32–35 in `docs/TESTING.md` are required.
+- No Firebase Emulator run has yet verified these transactions or rules. Do not claim production readiness; test cases 32–40 in `docs/TESTING.md` are required.
 
-- `/branch-inventory` is an owner-only manual quantity editor using `adjustBranchInventory`. Increases create a new manual lot at the entered unit cost; decreases remove quantity from that branch's lots. It does not yet migrate old El Obeid stock or replace shipment receiving and stock-count workflows. Test case 36.
+- `/branch-inventory` is an owner-only manual quantity editor using `adjustBranchInventory`. Increases create a new manual lot at the entered unit cost; decreases remove quantity from that branch's lots. It remains separate from shipment receiving and physical stock counts, and does not migrate old El Obeid stock. Test case 36.
 
 ### هوية العميل وبطاقته العامة عبر الفروع
 
