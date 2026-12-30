@@ -10,7 +10,6 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
