@@ -11,8 +11,8 @@ import { useBranches } from '@/lib/db/branches';
 import { errorMessage } from '@/lib/db/collections';
 import { useProducts } from '@/lib/db/products';
 import { newDocId } from '@/lib/offline/outbox';
-import { money, num } from '@/lib/format';
-import type { BranchId, BranchInventory, Product, SizeStock } from '@/lib/types';
+import { num } from '@/lib/format';
+import type { BranchId, BranchInventory, Product } from '@/lib/types';
 
 export default function BranchInventoryPage() {
   const { isOwner } = useAuth();
@@ -167,7 +167,7 @@ function BranchInventoryRow({
             min="0"
             step="1"
             value={values[size]?.qty ?? '0'}
-            onChange={(event) => setValues((current) => ({ ...current, [size]: { ...current[size]!, qty: event.target.value } }))}
+            onChange={(event) => setValues((current) => ({ ...current, [size]: { ...(current[size] ?? { qty: '0', cost: String(product.costPrice) }), qty: event.target.value } }))}
             aria-label={`كمية مقاس ${size} من ${product.name}`}
           />
           <input
@@ -176,7 +176,7 @@ function BranchInventoryRow({
             min="0"
             step="1"
             value={values[size]?.cost ?? String(product.costPrice)}
-            onChange={(event) => setValues((current) => ({ ...current, [size]: { ...current[size]!, cost: event.target.value } }))}
+            onChange={(event) => setValues((current) => ({ ...current, [size]: { ...(current[size] ?? { qty: '0', cost: String(product.costPrice) }), cost: event.target.value } }))}
             aria-label={`تكلفة قطعة مقاس ${size} من ${product.name}`}
           />
         </div>
