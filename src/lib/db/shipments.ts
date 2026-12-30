@@ -5,7 +5,6 @@ import {
   doc,
   orderBy,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -17,7 +16,7 @@ import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { Shipment, ShipmentGroup, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
-import { markApplied, normalizeStoredSizes, reconcileSize, wasApplied } from './products';
+import { applyStockOperation, markApplied, normalizeStoredSizes, reconcileSize } from './products';
 import { settle } from '@/lib/offline/write';
 import type { ReceiveLineOp, ReceiveOp } from '@/lib/offline/outbox';
 
@@ -211,37 +210,23 @@ export async function applyReceive(
 
   for (const [productId, productLines] of byProduct) {
     try {
-      const applied = await runTransaction(db(), async (tx) => {
-        const ref = doc(db(), COL.products, productId);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new AppError(`المنتج "${productLines[0]!.productName}" غير موجود.`);
-        const data = snap.data();
-        if (wasApplied(data, opId)) return false;
-
-        // Normalized rather than raw: a size stored before lot tracking has no
-        // `lots`, and reconciling it from an empty list would zero its stock —
-        // including the sizes this delivery does not touch, since the whole
-        // `sizes` array is rewritten below.
-        const next = normalizeStoredSizes(data);
-
-        for (const line of productLines) {
-          const index = next.findIndex((s) => s.size === line.size);
-          const lot: StockLot = {
-            shipmentId: op.shipmentId,
-            qty: line.qty,
-            costPrice: line.costPrice,
-            receivedAt: op.receivedAt,
-          };
-          if (index === -1) {
-            next.push(reconcileSize({ size: line.size, qty: 0, lots: [lot] }));
-          } else {
-            next[index] = reconcileSize({ ...next[index]!, lots: [...next[index]!.lots, lot] });
+      const applied = await applyStockOperation(
+        opId, productId, 'shipment_receive', actor.uid, (data) => {
+          const next = normalizeStoredSizes(data);
+          for (const line of productLines) {
+            const index = next.findIndex((s) => s.size === line.size);
+            const lot: StockLot = {
+              shipmentId: op.shipmentId,
+              qty: line.qty,
+              costPrice: line.costPrice,
+              receivedAt: op.receivedAt,
+            };
+            if (index === -1) next.push(reconcileSize({ size: line.size, qty: 0, lots: [lot] }));
+            else next[index] = reconcileSize({ ...next[index]!, lots: [...next[index]!.lots, lot] });
           }
-        }
-
-        tx.update(ref, { sizes: next, appliedOps: markApplied(data, opId), updatedAt: serverTimestamp() });
-        return true;
-      });
+          return { sizes: next, appliedOps: markApplied(data, opId) };
+        },
+      );
 
       // Count and log outside the transaction body: Firestore may retry the
       // callback. A stable per-product activity id also prevents duplicate
