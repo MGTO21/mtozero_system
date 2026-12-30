@@ -100,7 +100,16 @@ export async function applyStockOperation(
       tx.set(receiptRef, { productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp() });
       return false;
     }
-    tx.update(productRef, { ...mutate(data), updatedAt: serverTimestamp() });
+    const changed = mutate(data);
+    const reservedBySize = (data.reservedBySize && typeof data.reservedBySize === 'object'
+      ? data.reservedBySize : {}) as Record<string, number>;
+    const nextSizes = Array.isArray(changed.sizes) ? changed.sizes as SizeStock[] : [];
+    for (const [size, reservedRaw] of Object.entries(reservedBySize)) {
+      const reserved = Math.max(0, Number(reservedRaw ?? 0));
+      const physical = nextSizes.find((row) => row.size === size)?.qty ?? 0;
+      if (physical < reserved) throw new AppError('لا يمكن خفض مخزون مقاس عليه حجوزات طلبات إلكترونية.');
+    }
+    tx.update(productRef, { ...changed, updatedAt: serverTimestamp() });
     tx.set(receiptRef, { productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp() });
     return true;
   });
