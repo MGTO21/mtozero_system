@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { SizeGrid } from '@/components/inventory/SizeGrid';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { CustomerBlock, type CustomerSelection } from '@/components/sell/CustomerBlock';
 import { SaleSuccess } from '@/components/sell/SaleSuccess';
@@ -16,13 +16,14 @@ import { useOnlineStatus } from '@/lib/hooks/useFirestore';
 import { errorMessage } from '@/lib/db/collections';
 import { availableSizes, productImage, totalStock, useProducts } from '@/lib/db/products';
 import { useBranchInventory, useBranchProducts } from '@/lib/db/branch-inventory';
+import { useBranches } from '@/lib/db/branches';
 import { evaluatePromo, normalizeCode, usePromos } from '@/lib/db/promos';
 import { useSale, type CartLine, type RemainingStock } from '@/lib/db/sales';
 import { submitSale } from '@/lib/offline/operations';
 import { CartList } from '@/components/sell/CartList';
 import { useSettings } from '@/lib/db/settings';
 import { money, num, whatsappNumber } from '@/lib/format';
-import { CHANNEL_LABEL, type Channel, type PaymentStatus, type Product } from '@/lib/types';
+import { CHANNEL_LABEL, type BranchId, type Channel, type PaymentStatus, type Product } from '@/lib/types';
 import { useCategories } from '@/lib/db/categories';
 import { categoryName } from '@/lib/store/model';
 
@@ -41,9 +42,13 @@ function QuickSale() {
   const router = useRouter();
   const { data: products, loading } = useProducts();
   const { settings } = useSettings();
+  const { isOwner } = useAuth();
   const actor = useActor();
-  const { data: branchProducts, loading: branchProductsLoading, error: branchProductsError } = useBranchProducts(actor.branchId);
-  const { data: branchInventory, loading: branchInventoryLoading, error: branchInventoryError } = useBranchInventory(actor.branchId);
+  const [ownerBranchId, setOwnerBranchId] = useState<BranchId>('elobeid');
+  const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
+  const saleBranchId = isOwner ? ownerBranchId : actor.branchId;
+  const { data: branchProducts, loading: branchProductsLoading, error: branchProductsError } = useBranchProducts(saleBranchId);
+  const { data: branchInventory, loading: branchInventoryLoading, error: branchInventoryError } = useBranchInventory(saleBranchId);
   const toast = useToast();
 
   const [productId, setProductId] = useState<string | null>(null);
@@ -70,7 +75,7 @@ function QuickSale() {
   const lastSale = useSale(lastSaleId);
 
   const sellable = useMemo(() => {
-    if (actor.branchId === 'elobeid') {
+    if (saleBranchId === 'elobeid') {
       return products.filter((p) => !p.isArchived && totalStock(p) > 0);
     }
     return products.flatMap((product) => {
@@ -86,7 +91,7 @@ function QuickSale() {
       };
       return totalStock(branchProduct) > 0 ? [branchProduct] : [];
     });
-  }, [products, actor.branchId, branchProducts, branchInventory]);
+  }, [products, saleBranchId, branchProducts, branchInventory]);
 
   const product = useMemo(
     () => sellable.find((p) => p.id === productId) ?? null,
@@ -257,7 +262,7 @@ function QuickSale() {
           channel,
           referralReward: settings.referralReward,
         },
-        actor,
+        { ...actor, branchId: saleBranchId },
       );
 
       setRemaining(result.remaining ?? before);
@@ -278,7 +283,7 @@ function QuickSale() {
     [filtered, category],
   );
 
-  if (loading || (actor.branchId !== 'elobeid' && (branchProductsLoading || branchInventoryLoading))) {
+  if (loading || (isOwner && branchesLoading) || (saleBranchId !== 'elobeid' && (branchProductsLoading || branchInventoryLoading))) {
     return <LoadingBlock label="جاري تحميل مخزون الفرع وأسعاره…" />;
   }
 
@@ -288,11 +293,29 @@ function QuickSale() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      {actor.branchId !== 'elobeid' && branchProductsError ? <ErrorBlock message={branchProductsError} /> : null}
-      {actor.branchId !== 'elobeid' && branchInventoryError ? <ErrorBlock message={branchInventoryError} /> : null}
+      {isOwner && branchesError ? <ErrorBlock message={branchesError} /> : null}
+      {saleBranchId !== 'elobeid' && branchProductsError ? <ErrorBlock message={branchProductsError} /> : null}
+      {saleBranchId !== 'elobeid' && branchInventoryError ? <ErrorBlock message={branchInventoryError} /> : null}
       {!product ? (
         /* ---------- step 1: pick the product ---------- */
         <section>
+          {isOwner ? (
+            <label className="mb-3 block text-[0.82rem] font-bold">
+              فرع البيع
+              <select
+                className="field mt-1"
+                value={ownerBranchId}
+                onChange={(event) => {
+                  setOwnerBranchId(event.target.value as BranchId);
+                  reset();
+                }}
+              >
+                {branches.filter((branch) => branch.isActive).map((branch) => (
+                  <option key={branch.id} value={branch.id}>{branch.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <div className="mb-3 flex items-end justify-between gap-3">
             <div>
               <h1 className="text-[1.6rem] leading-tight">{cart.length > 0 ? 'صنف آخر للفاتورة' : 'تسجيل بيع'}</h1>
@@ -521,6 +544,7 @@ function QuickSale() {
               onChange={setCustomer}
               maxCredit={gross - promoDiscount}
               nameRequired={payment !== 'paid'}
+              branchId={saleBranchId}
             />
           </div>
 
