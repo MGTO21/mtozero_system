@@ -476,6 +476,7 @@ export async function recordSale(
   }
 
   const productIds = [...byProduct.keys()];
+  if (input.channel === 'website' && !input.reservationId) throw new AppError('طلب الموقع يحتاج حجز مخزون صالحاً قبل تسجيل البيع.');
   const saleRef = doc(db(), COL.sales, options.id);
   const customerRef = input.customerId ? doc(db(), COL.customers, input.customerId) : null;
   const reservationRef = input.reservationId ? doc(db(), 'websiteReservations', input.reservationId) : null;
