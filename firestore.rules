@@ -388,7 +388,8 @@ service cloud.firestore {
           || (!('branchId' in resource.data) && !('branchId' in request.resource.data))
         )
         && (
-          request.resource.data.groupId == null
+          !('groupId' in request.resource.data)
+          || request.resource.data.groupId == null
           || (
             request.resource.data.groupId is string
             && existsAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId))
