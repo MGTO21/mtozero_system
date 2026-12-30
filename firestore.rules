@@ -581,7 +581,26 @@ service cloud.firestore {
     /* ---------- referrals ---------- */
     match /referrals/{referralId} {
       allow read: if member();
-      allow create: if member();
+      // A referral record must point to the actual first sale of the referred customer.
+      // This keeps the cross-branch reward path without allowing arbitrary referral rows.
+      allow create: if member()
+        && request.resource.data.saleId == referralId
+        && request.resource.data.referrerId is string
+        && request.resource.data.referredId is string
+        && request.resource.data.reward is number
+        && request.resource.data.reward > 0
+        && canAccessSale(request.resource.data.saleId)
+        && exists(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
+        && exists(/databases/$(database)/documents/customers/$(request.resource.data.referredId))
+        && exists(/databases/$(database)/documents/customers/$(request.resource.data.referrerId))
+        && get(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.customerId == request.resource.data.referredId
+        && dataBranch(get(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data) == dataBranch(get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data)
+        && get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data.referredBy == request.resource.data.referrerId
+        && get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data.totalOrders == 1
+        && dataBranch(get(/databases/$(database)/documents/customers/$(request.resource.data.referrerId)).data) == request.resource.data.referrerBranchId
+        && dataBranch(get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data) == request.resource.data.referredBranchId
+        && get(/databases/$(database)/documents/customers/$(request.resource.data.referrerId)).data.name == request.resource.data.referrerName
+        && get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data.name == request.resource.data.referredName;
       // An awarded referral is a financial record: append-only.
       allow update, delete: if false;
     }
