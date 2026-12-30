@@ -5,11 +5,11 @@ import {
   doc,
   orderBy,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
@@ -147,19 +147,15 @@ export async function groupShipments(
   if (new Set(shipmentIds).size !== shipmentIds.length) {
     throw new AppError('يوجد تكرار في الشحنات المختارة.');
   }
+  // Preserve the existing offline-first batch behavior. Firestore rules validate
+  // that every linked shipment and the new group belong to the same branch.
   const group = doc(collection(db(), COL.shipmentGroups));
-  await runTransaction(db(), async (tx) => {
-    const refs = shipmentIds.map((id) => doc(db(), COL.shipments, id));
-    const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
-    if (snapshots.some((snapshot) => !snapshot.exists())) {
-      throw new AppError('إحدى الشحنات المختارة لم تعد موجودة.');
-    }
-    if (snapshots.some((snapshot) => ((snapshot.data().branchId as BranchId) ?? 'elobeid') !== actor.branchId)) {
-      throw new AppError('لا يمكن دمج شحنات من فروع مختلفة.');
-    }
-    tx.set(group, { branchId: actor.branchId, name: name.trim(), createdAt: serverTimestamp() });
-    refs.forEach((ref) => tx.update(ref, { groupId: group.id }));
-  });
+  const batch = writeBatch(db());
+  batch.set(group, { branchId: actor.branchId, name: name.trim(), createdAt: serverTimestamp() });
+  for (const id of shipmentIds) {
+    batch.update(doc(db(), COL.shipments, id), { groupId: group.id });
+  }
+  await settle(batch.commit());
 
   await logActivity(actor, 'grouped_shipments', `دمج ${shipmentIds.length} شحنات في "${name.trim()}"`);
 }
