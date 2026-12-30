@@ -142,7 +142,7 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {isOwner && customers.length > 0 ? (
+      {isOwner && branchCustomers.length > 0 ? (
         <div className="surface-sunken mb-3 flex flex-wrap items-center gap-3 px-3.5 py-3">
           <p className="min-w-0 flex-1 text-[0.84rem] font-semibold text-fg-2">
             العملاء يشوفوا رصيدهم وكودهم برقم الهاتف في صفحة{' '}
@@ -327,7 +327,7 @@ function BroadcastSheet({
     'وصلنا جديد في MTOZERO 🔥\nمقاسات كاملة وأسعار مميزة.\nتواصل معنا للحجز قبل النفاد.',
   );
 
-  const reachable = customers.filter((c) => whatsappNumber(c.phone));
+  const reachable = branchCustomers.filter((c) => whatsappNumber(c.phone));
 
   return (
     <Sheet
