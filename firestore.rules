@@ -509,6 +509,15 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
+    /* ---------- private website stock reservations ---------- */
+    // Branch staff can read only the reservation attached to their own order
+    // so the delivery transaction can consume that exact hold. No client writes.
+    match /websiteReservations/{reservationId} {
+      allow get: if member() && (isOwner() || resource.data.branchId == profile().branchId);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
     /* ---------- online store ---------- */
 
     // The public face of each product. Written by staff devices from the real
