@@ -35,7 +35,8 @@ type StatusFilter = 'all' | PaymentStatus;
 export default function SalesPage() {
   const { range, picker } = useDateRange('week');
   const { data: sales, loading, error } = useSalesBetween(range.from, range.to);
-  const { canSeeProfit } = useAuth();
+  const { canSeeProfit, isOwner, profile } = useAuth();
+  const branchId = profile?.branchId ?? 'elobeid';
   const toast = useToast();
   const [status, setStatus] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
@@ -46,6 +47,7 @@ export default function SalesPage() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sales
+      .filter((s) => isOwner || s.branchId === branchId)
       .filter((s) => status === 'all' || s.paymentStatus === status)
       .filter((s) =>
         q
@@ -56,7 +58,7 @@ export default function SalesPage() {
               .includes(q)
           : true,
       );
-  }, [sales, status, search]);
+  }, [sales, status, search, isOwner, branchId]);
   const totals = useMemo(() => summarize(visible), [visible]);
   const open = visible.find((s) => s.id === openId) ?? sales.find((s) => s.id === openId) ?? null;
 
@@ -148,7 +150,7 @@ export default function SalesPage() {
               key={key}
               active={status === key}
               onClick={() => setStatus(key)}
-              count={key === 'all' ? sales.length : sales.filter((s) => s.paymentStatus === key).length}
+              count={key === 'all' ? sales.filter((s) => isOwner || s.branchId === branchId).length : sales.filter((s) => (isOwner || s.branchId === branchId) && s.paymentStatus === key).length}
             >
               {label}
             </Pill>
@@ -173,8 +175,8 @@ export default function SalesPage() {
         <div className="surface">
           <EmptyState
             icon={<IconReceipt />}
-            title={sales.length === 0 ? 'لا توجد مبيعات في هذه الفترة' : 'لا توجد نتائج'}
-            hint={sales.length === 0 ? 'غيّر الفترة الزمنية أو سجّل أول عملية بيع من زر «بيع».' : 'غيّر البحث أو الفلتر.'}
+            title={sales.filter((s) => isOwner || s.branchId === branchId).length === 0 ? 'لا توجد مبيعات في هذه الفترة' : 'لا توجد نتائج'}
+            hint={sales.filter((s) => isOwner || s.branchId === branchId).length === 0 ? 'غيّر الفترة الزمنية أو سجّل أول عملية بيع من زر «بيع».' : 'غيّر البحث أو الفلتر.'}
           />
         </div>
       ) : (
