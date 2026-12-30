@@ -1,4 +1,5 @@
 export const COL = {
+  branches: 'branches',
   products: 'products',
   sales: 'sales',
   expenses: 'expenses',
