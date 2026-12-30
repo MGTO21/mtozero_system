@@ -220,7 +220,10 @@ export async function previewElobeidInventoryMigration(
           const qty = (lot as Record<string, unknown>).qty;
           return typeof qty === 'number' && Number.isFinite(qty) ? sum + qty : sum;
         }, 0);
-        if (typeof sourceRow.qty === 'number' && sourceLotQty !== sourceRow.qty) {
+        // Empty legacy lot arrays are supported by normalizeStoredSizes:
+        // they mean "pre-lot stock" and are rebuilt as one fallback lot.
+        // Only compare totals when explicit lot history actually exists.
+        if (sourceRow.lots.length > 0 && typeof sourceRow.qty === 'number' && sourceLotQty !== sourceRow.qty) {
           sourceIssues.push(`legacy_quantity_lot_mismatch:${size}`);
         }
         sourceRow.lots.forEach((lot, index) => {
