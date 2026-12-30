@@ -100,7 +100,7 @@ export async function POST(req: Request) {
         const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
         for (const line of priced.filter((x) => x.productId === productId)) reservedBySize[line.size] = Number(reservedBySize[line.size] ?? 0) + line.qty;
-        return { path, data: { ...current, branchId, productId, reservedBySize, updatedAt: new Date() } };
+        return { path, data: { reservedBySize, updatedAt: new Date() }, updateMask: ['reservedBySize', 'updatedAt'] };
       });
       writes.push({ path: orderPath, data: { ...order, createdAt: new Date() }, createOnly: true });
       writes.push({ path: reservationPath, data: { orderId: body.id, branchId, status: 'active', expiresAtMs,
