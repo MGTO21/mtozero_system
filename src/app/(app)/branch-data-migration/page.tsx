@@ -149,11 +149,11 @@ export default function BranchDataMigrationPage() {
 
           {preview.duplicatePhonesAcrossBranches.length || preview.duplicatePhonesWithinBranch.length ? (
             <section className="mb-5">
-              <SectionTitle>أرقام عملاء مكررة</SectionTitle>
+              <SectionTitle>مراجعة أرقام العملاء</SectionTitle>
               <div className="surface divide-y divide-line">
                 {preview.duplicatePhonesAcrossBranches.map((row, index) => (
                   <div key={`cross-${index}`} className="px-3 py-2.5 text-[0.8rem]">
-                    <p className="font-bold text-warn">آخر الرقم {row.phoneSuffix} — موجود في فروع مختلفة</p>
+                    <p className="font-bold text-fg">آخر الرقم {row.phoneSuffix} — عميل مستقل في أكثر من فرع (مسموح)</p>
                     <p className="mt-1 text-fg-3">{row.branchIds.join('، ')} · {num(row.customerIds.length)} سجلات</p>
                   </div>
                 ))}
