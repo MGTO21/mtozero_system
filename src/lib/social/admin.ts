@@ -167,6 +167,38 @@ export async function createDocument(collection: string, id: string, data: Recor
   return 'created';
 }
 
+
+type FirestoreValue = {
+  stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean;
+  timestampValue?: string; nullValue?: null; arrayValue?: { values?: FirestoreValue[] };
+  mapValue?: { fields?: Record<string, FirestoreValue> };
+};
+
+function decodeValue(value: FirestoreValue): unknown {
+  if ('stringValue' in value) return value.stringValue;
+  if ('integerValue' in value) return Number(value.integerValue);
+  if ('doubleValue' in value) return value.doubleValue;
+  if ('booleanValue' in value) return value.booleanValue;
+  if ('timestampValue' in value) return value.timestampValue;
+  if ('nullValue' in value) return null;
+  if ('arrayValue' in value) return (value.arrayValue?.values ?? []).map(decodeValue);
+  if ('mapValue' in value) return decodeFields(value.mapValue?.fields ?? {});
+  return null;
+}
+
+function decodeFields(fields: Record<string, FirestoreValue>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decodeValue(value)]));
+}
+
+/** Reads the authoritative stored document after an idempotent create collision. */
+export async function readDocument(collection: string, id: string): Promise<Record<string, unknown> | null> {
+  const res = await authed(`/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`, { method: 'GET' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${collection} read failed: ${res.status}`);
+  const document = (await res.json()) as { fields?: Record<string, FirestoreValue> };
+  return decodeFields(document.fields ?? {});
+}
+
 /** Records a post that went out. Returns the new document id. */
 export async function recordPost(post: Omit<SocialPost, 'postedAtMs'>): Promise<string> {
   const res = await authed('/socialPosts', {

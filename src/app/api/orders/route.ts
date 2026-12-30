@@ -1,5 +1,5 @@
 import { invoiceNumber } from '@/lib/db/sale-math';
-import { adminConfigured, createDocument } from '@/lib/social/admin';
+import { adminConfigured, createDocument, readDocument } from '@/lib/social/admin';
 import { cleanCustomer, deliveryFeeFor, isOrderId, OrderProblem, priceItems, type OrderRequest } from '@/lib/store/order-model';
 import { fetchCatalog, fetchStoreConfig } from '@/lib/store/server';
 
@@ -61,8 +61,19 @@ export async function POST(req: Request) {
     };
 
     const result = await createDocument('orders', body.id, { ...order, createdAt: new Date() });
-    if (result === 'exists') console.warn('orders: retry of an order already saved', body.id);
-    return json({ id: body.id, ...order, createdAtMs: Date.now() }, result === 'created' ? 201 : 200);
+    if (result === 'exists') {
+      // The idempotency key identifies the original order, not a new payload.
+      // Return the persisted snapshot so a retry cannot show different prices,
+      // customer details or branch assignment from the order actually saved.
+      const existing = await readDocument('orders', body.id);
+      if (!existing) throw new Error('Order create collision could not be read back');
+      return json({
+        id: body.id,
+        ...existing,
+        createdAtMs: typeof existing.createdAt === 'string' ? Date.parse(existing.createdAt) : Date.now(),
+      }, 200);
+    }
+    return json({ id: body.id, ...order, createdAtMs: Date.now() }, 201);
   } catch (err) {
     if (err instanceof OrderProblem) return json({ error: err.message }, 422);
     console.error('orders: failed to place', body.id, err);
