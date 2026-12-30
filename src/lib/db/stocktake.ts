@@ -12,6 +12,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { AdjustOp, CountLineOp, CountOp } from '@/lib/offline/outbox';
 import { settle } from '@/lib/offline/write';
@@ -38,9 +39,18 @@ export function mapStockCount(id: string, raw: Record<string, unknown>): StockCo
 }
 
 export function useStockCounts(max = 20) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<StockCount>(
-    () => query(collection(db(), COL.stockCounts), orderBy('createdAt', 'desc'), limit(max)),
-    [max],
+    () => profile
+      ? query(
+          collection(db(), COL.stockCounts),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('createdAt', 'desc'),
+          limit(max),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch, max],
     mapStockCount,
   );
 }

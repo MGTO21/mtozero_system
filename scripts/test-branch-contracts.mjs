@@ -9,6 +9,8 @@ const sales = read('../src/lib/db/sales.ts');
 const transfers = read('../src/lib/db/stock-transfers.ts');
 const outbox = read('../src/lib/offline/operations.ts');
 const expenses = read('../src/lib/db/expenses.ts');
+const shipments = read('../src/lib/db/shipments.ts');
+const stocktake = read('../src/lib/db/stocktake.ts');
 const indexes = JSON.parse(read('../firestore.indexes.json'));
 
 function section(source, start, end) {
@@ -81,7 +83,7 @@ test('new-branch data hooks add branch filters and wait for the profile', () => 
 
 test('branch-filtered operational queries have composite indexes', () => {
   const groups = new Set(indexes.indexes.map((index) => index.collectionGroup));
-  for (const collection of ['sales', 'debtPayments', 'returns', 'expenses', 'customers']) {
+  for (const collection of ['sales', 'debtPayments', 'returns', 'expenses', 'customers', 'shipments', 'shipmentGroups', 'stockCounts']) {
     assert.ok(groups.has(collection), `missing composite index for ${collection}`);
   }
   assert.match(expenses, /where\('branchId', '==', scopedBranch\)/);
@@ -93,4 +95,9 @@ test('cross-branch wallet updates require a new matching referral in the same tr
   assert.match(customerRules, /getAfter\([\s\S]*referrals\/\$\(request\.resource\.data\.lastReferralSaleId\)\)[\s\S]*\.data\.referrerId == customerId/);
   assert.match(customerRules, /request\.resource\.data\.creditBalance == resource\.data\.creditBalance \+ getAfter/);
   assert.match(customers, /lastReferralSaleId: saleId/);
+});
+
+test('shipment and stock-count history hooks are branch-filtered for new branches', () => {
+  assert.match(shipments, /where\('branchId', '==', scopedBranch\)/);
+  assert.match(stocktake, /where\('branchId', '==', scopedBranch\)/);
 });

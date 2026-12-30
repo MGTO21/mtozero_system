@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, Shipment, ShipmentGroup, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
@@ -50,17 +51,33 @@ export function mapShipmentGroup(id: string, raw: Record<string, unknown>): Ship
 }
 
 export function useShipments() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Shipment>(
-    () => query(collection(db(), COL.shipments), orderBy('arrivedAt', 'desc')),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.shipments),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('arrivedAt', 'desc'),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapShipment,
   );
 }
 
 export function useShipmentGroups() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<ShipmentGroup>(
-    () => query(collection(db(), COL.shipmentGroups), orderBy('name')),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.shipmentGroups),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('name'),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapShipmentGroup,
   );
 }

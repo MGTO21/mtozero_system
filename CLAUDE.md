@@ -355,3 +355,5 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - `lastReferralSaleId` يربط تحديث العميل بوثيقة الإحالة، وقواعد العميل تتحقق عبر `getAfter` من هوية المحيل والفرع وقيمة الزيادة، وترفض إعادة استخدام saleId موجود.
 - قواعد إنشاء الإحالة تتحقق من الفاتورة الأولى والعميلين والفرعين ومطابقة reward لإعداد `settings/shop`.
 - هذا لا يغلق بعد كل أشكال التلاعب المالي داخل الفرع نفسه، ولا بديل عن اختبار Firebase Emulator. راجع الحالتين 45 و49.
+
+- Shipment, shipment-group, and stock-count history hooks now also add a branch filter for non-El Obeid employees and wait for the authenticated profile. El Obeid and owner views remain broad until legacy backfill and query migration are complete.
