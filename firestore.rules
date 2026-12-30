@@ -531,30 +531,9 @@ service cloud.firestore {
       // Other branches must query only their own branch's orders.
       allow list: if member()
         && (isOwner() || profile().branchId == 'elobeid' || resource.data.branchId == profile().branchId);
-      // Only a new order, in exactly this shape and within sane sizes, so the
-      // collection cannot be used to store arbitrary data.
-      allow create: if request.resource.data.keys().hasOnly(
-            ['branchId', 'number', 'status', 'items', 'subtotal', 'deliveryFee', 'total',
-             'promoCode', 'fulfilment', 'customer', 'createdAt'])
-        && request.resource.data.branchId in ['elobeid', 'omdurman']
-        && request.resource.data.status == 'new'
-        && request.resource.data.items is list
-        && request.resource.data.items.size() > 0
-        && request.resource.data.items.size() <= 30
-        && request.resource.data.total is number
-        && request.resource.data.total >= 0
-        && request.resource.data.fulfilment in ['delivery', 'pickup']
-        && request.resource.data.customer.name is string
-        && request.resource.data.customer.name.size() >= 2
-        && request.resource.data.customer.name.size() <= 80
-        && request.resource.data.customer.phone is string
-        && request.resource.data.customer.phone.size() >= 9
-        && request.resource.data.customer.phone.size() <= 20
-        && request.resource.data.customer.address is string
-        && request.resource.data.customer.address.size() <= 300
-        && request.resource.data.customer.notes is string
-        && request.resource.data.customer.notes.size() <= 300
-        && request.resource.data.createdAt == request.time;
+      // Orders are created only by /api/orders with the server service account.
+      // A public client must not choose prices, branch ownership, or inventory claims.
+      allow create: if false;
       // Staff move it through confirmed → out → delivered / cancelled.
       // Staff may only advance the order workflow; customer, price, item,
       // total, and branch ownership fields are immutable after placement.

@@ -372,3 +372,5 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - Branch choice and atomic online inventory reservation remain outstanding.
 
 - Order updates are limited in Firestore rules to valid forward workflow transitions and audit fields. Order lines, customer details, totals, prices, and branch ownership are immutable after creation; delivered status requires a saleId.
+
+- Public Firestore order creation is denied. All website orders must pass through `/api/orders`, which recalculates prices and availability server-side and writes with the service account. Keep the service-account key server-only.

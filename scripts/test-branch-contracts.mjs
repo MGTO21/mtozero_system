@@ -162,3 +162,10 @@ test('order updates are limited to valid workflow transitions and audit fields',
   assert.match(orderRules, /resource\.data\.status == 'out'[\s\S]*request\.resource\.data\.status in \['delivered', 'cancelled'\]/);
   assert.match(orderRules, /request\.resource\.data\.status != 'delivered'[\s\S]*request\.resource\.data\.saleId is string/);
 });
+
+test('public clients cannot bypass server-side order validation', () => {
+  const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
+  assert.match(orderRules, /allow create: if false/);
+  assert.match(orderRoute, /priceItems\(body\.items/);
+  assert.match(orderRoute, /createDocument\('orders', body\.id/);
+});
