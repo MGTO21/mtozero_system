@@ -142,7 +142,13 @@ service cloud.firestore {
         && request.resource.data.opId is string
         && request.resource.data.operationType in ['shipment_receive', 'stock_adjust', 'stock_count']
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        // A receipt cannot be planted on its own: the matching product must
+        // contain this operation id after the same atomic transaction.
+        && existsAfter(/databases/$(database)/documents/products/$(request.resource.data.productId))
+        && request.resource.data.opId in getAfter(
+          /databases/$(database)/documents/products/$(request.resource.data.productId)
+        ).data.appliedOps;
       allow update, delete: if false;
     }
 
