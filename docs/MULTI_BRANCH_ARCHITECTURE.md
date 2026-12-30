@@ -252,3 +252,8 @@ Referral codes generated for non-El Obeid branches include a branch tag to reduc
 ### Physical stock counts
 
 `/stocktake` supports owner branch selection and staff branch pinning. For non-El Obeid branches it reads `inventory`, applies count deltas to branch FIFO lots through `adjustBranchInventory`, and writes durable `stock_count` receipts. El Obeid remains on the legacy `products` path. Stock-count history is still globally readable while its legacy query remains unscoped; the screen filters displayed history by branch only. Emulator verification is outstanding.
+
+
+### Shipment receiving
+
+New shipment and shipment-group records carry `branchId`. The `/shipments` screen lets the owner choose a branch and pins staff to their assigned branch. Receiving on non-El Obeid branches calls `receiveBranchInventory`, preserving shipment provenance and FIFO lot costs in branch `inventory`; El Obeid remains on the legacy `products` path. Shipment/group list reads are still broad and filtered in the UI only, while write rules enforce branch ownership. Emulator verification is outstanding.
