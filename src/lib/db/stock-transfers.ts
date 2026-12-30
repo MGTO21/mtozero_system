@@ -25,6 +25,11 @@ function mapTransfer(id: string, raw: Record<string, unknown>): StockTransfer {
     approvedByName: (raw.approvedByName as string) ?? null,
     shippedBy: (raw.shippedBy as string) ?? null,
     receivedBy: (raw.receivedBy as string) ?? null,
+    rejectedBy: (raw.rejectedBy as string) ?? null,
+    rejectedByName: (raw.rejectedByName as string) ?? null,
+    rejectionReason: (raw.rejectionReason as string) || undefined,
+    cancelledBy: (raw.cancelledBy as string) ?? null,
+    cancelledByName: (raw.cancelledByName as string) ?? null,
     note: (raw.note as string) || undefined,
     createdAt: (raw.createdAt as StockTransfer['createdAt']) ?? null,
     updatedAt: (raw.updatedAt as StockTransfer['updatedAt']) ?? null,
@@ -150,6 +155,76 @@ export async function approveStockTransfer(transferId: string, actor: TransferAc
       sourceBranchId: transfer.sourceBranchId,
       destinationBranchId: transfer.destinationBranchId,
       action: 'approved',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      createdAt: serverTimestamp(),
+    });
+  });
+}
+
+/** Rejects a pending request; only the owner or destination manager may do this. */
+export async function rejectStockTransfer(
+  transferId: string,
+  actor: TransferActor,
+  reason = '',
+): Promise<void> {
+  requireActor(actor);
+  const transferRef = doc(db(), COL.stockTransfers, transferId);
+  const eventRef = doc(db(), COL.stockTransferEvents, transferId + '_rejected');
+  await runTransaction(db(), async (tx) => {
+    const transferSnap = await tx.get(transferRef);
+    if (!transferSnap.exists()) throw new AppError('طلب التحويل غير موجود.');
+    const transfer = mapTransfer(transferSnap.id, transferSnap.data());
+    if (transfer.status !== 'pending') throw new AppError('لا يمكن رفض طلب بعد اعتماده أو إرساله.');
+    const branchSnap = await tx.get(doc(db(), COL.branches, transfer.destinationBranchId));
+    const managerUid = branchSnap.exists() ? String(branchSnap.data().managerUid ?? '') : '';
+    if (actor.role !== 'owner' && managerUid !== actor.uid) {
+      throw new AppError('رفض التحويل متاح للمالك أو مدير الفرع المستقبِل فقط.');
+    }
+    tx.update(transferRef, {
+      status: 'rejected',
+      rejectedBy: actor.uid,
+      rejectedByName: actor.name,
+      rejectionReason: reason.trim() || null,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(eventRef, {
+      transferId,
+      sourceBranchId: transfer.sourceBranchId,
+      destinationBranchId: transfer.destinationBranchId,
+      action: 'rejected',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      reason: reason.trim() || null,
+      createdAt: serverTimestamp(),
+    });
+  });
+}
+
+/** Cancels a request before dispatch; source branch staff or owner may cancel it. */
+export async function cancelStockTransfer(transferId: string, actor: TransferActor): Promise<void> {
+  requireActor(actor);
+  const transferRef = doc(db(), COL.stockTransfers, transferId);
+  const eventRef = doc(db(), COL.stockTransferEvents, transferId + '_cancelled');
+  await runTransaction(db(), async (tx) => {
+    const transferSnap = await tx.get(transferRef);
+    if (!transferSnap.exists()) throw new AppError('طلب التحويل غير موجود.');
+    const transfer = mapTransfer(transferSnap.id, transferSnap.data());
+    requireBranch(actor, transfer.sourceBranchId);
+    if (transfer.status !== 'pending' && transfer.status !== 'approved') {
+      throw new AppError('لا يمكن إلغاء تحويل بعد إرساله.');
+    }
+    tx.update(transferRef, {
+      status: 'cancelled',
+      cancelledBy: actor.uid,
+      cancelledByName: actor.name,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(eventRef, {
+      transferId,
+      sourceBranchId: transfer.sourceBranchId,
+      destinationBranchId: transfer.destinationBranchId,
+      action: 'cancelled',
       actorUid: actor.uid,
       actorName: actor.name,
       createdAt: serverTimestamp(),
