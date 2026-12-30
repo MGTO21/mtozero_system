@@ -352,3 +352,16 @@ test('website-channel sales cannot bypass the reservation lifecycle', () => {
   const sales = read('../src/lib/db/sales.ts');
   assert.match(sales, /input\.channel === 'website' && !input\.reservationId/);
 });
+
+
+test('El Obeid website holds use legacy product stock while other branches use branch inventory', () => {
+  assert.match(orderRoute, /branchId === 'elobeid' \? `products/);
+  assert.match(orderRoute, /inventory\/\$\{branchId\}__/);
+  const catalog = read('../src/app/api/store/branch-catalog/route.ts');
+  assert.match(catalog, /readDocument\('products'/);
+});
+test('El Obeid stock adjustments cannot consume or remove reserved online units', () => {
+  const products = read('../src/lib/db/products.ts');
+  assert.match(products, /const reservedBySize = \(data\.reservedBySize/);
+  assert.match(products, /physical < reserved/);
+});
