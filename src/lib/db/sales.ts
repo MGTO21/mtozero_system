@@ -480,6 +480,15 @@ export async function recordSale(
     const { credit, paid } = priced;
     total = priced.total;
 
+    // A customer wallet and purchase history belong to one home branch.
+    // Legacy customer documents without branchId are treated as El Obeid.
+    if (customerRef && customerSnap?.exists()) {
+      const customerBranch = (customerSnap.data().branchId as BranchId | undefined) ?? 'elobeid';
+      if (customerBranch !== actor.branchId) {
+        throw new AppError('هذا العميل تابع لفرع آخر. لا يمكن استخدام حسابه في هذا الفرع.');
+      }
+    }
+
     // Credit is validated inside the same transaction as the stock move, so a
     // failed sale can never leave a customer's balance reduced.
     if (credit > 0) {
