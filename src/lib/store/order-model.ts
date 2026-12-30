@@ -12,6 +12,7 @@ export const MAX_LINE_QTY = 20;
 export interface OrderRequest {
   /** Chosen by the browser, so a retried request cannot create a second order. */
   id: string;
+  branchId: 'elobeid' | 'omdurman';
   items: { productId: string; size: string; qty: number }[];
   fulfilment: 'delivery' | 'pickup';
   promoCode: string;
