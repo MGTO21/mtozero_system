@@ -375,8 +375,9 @@ service cloud.firestore {
 
     /* ---------- shipments ---------- */
     match /shipments/{shipmentId} {
-      allow read: if member()
-        && (!('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
+      // The current shipment list hook still reads the collection globally.
+      // Keep reads compatible until that query is branch-filtered.
+      allow read: if member();
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
