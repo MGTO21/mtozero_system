@@ -118,6 +118,8 @@ service cloud.firestore {
     match /branchProducts/{branchProductId} {
       allow read: if member() && canAccessBranch(resource.data.branchId);
       allow create: if isOwner()
+        && exists(/databases/$(database)/documents/branches/$(request.resource.data.branchId))
+        && get(/databases/$(database)/documents/branches/$(request.resource.data.branchId)).data.isActive == true
         && request.resource.data.branchId is string
         && request.resource.data.productId is string
         && request.resource.data.sellPrice is number
@@ -126,6 +128,8 @@ service cloud.firestore {
         && request.resource.data.lowStockThreshold >= 0
         && request.resource.data.isAvailable is bool;
       allow update: if isOwner()
+        && exists(/databases/$(database)/documents/branches/$(request.resource.data.branchId))
+        && get(/databases/$(database)/documents/branches/$(request.resource.data.branchId)).data.isActive == true
         && request.resource.data.branchId == resource.data.branchId
         && request.resource.data.productId == resource.data.productId
         && request.resource.data.sellPrice is number
