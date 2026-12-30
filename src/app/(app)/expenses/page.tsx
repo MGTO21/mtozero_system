@@ -125,7 +125,7 @@ export default function ExpensesPage() {
           </div>
 
           <ul className="space-y-2">
-            {expenses.map((e) => (
+            {visibleExpenses.map((e) => (
               <li key={e.id} className="surface flex items-center gap-3 p-3.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[0.95rem] font-bold">{e.title}</p>
