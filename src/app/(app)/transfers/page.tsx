@@ -33,6 +33,18 @@ const STATUS: Record<string, string> = {
   cancelled: 'ملغي',
 };
 
+function receiveOperationId(transferId: string, signature: string): string {
+  let first = 2166136261;
+  let second = 2246822519;
+  const input = transferId + '|' + signature;
+  for (let index = 0; index < input.length; index++) {
+    const code = input.charCodeAt(index);
+    first = Math.imul(first ^ code, 16777619);
+    second = Math.imul(second ^ code, 3266489917);
+  }
+  return 'receive_' + (first >>> 0).toString(36) + (second >>> 0).toString(36);
+}
+
 export default function TransfersPage() {
   const { profile } = useAuth();
   const actor = useActor();
@@ -54,7 +66,6 @@ export default function TransfersPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [receiveQuantities, setReceiveQuantities] = useState<Record<string, Record<string, string>>>({});
-  const [receiveOperationIds, setReceiveOperationIds] = useState<Record<string, string>>({});
 
   const branchOptions = useMemo(() => branches.filter((branch) => branch.isActive), [branches]);
 
@@ -122,19 +133,24 @@ export default function TransfersPage() {
           || remaining.every((line) => line.qty === 0)) {
           throw new AppError('أدخل كميات صحيحة لا تتجاوز المتبقي، وبكمية واحدة على الأقل.');
         }
-        // Keep one operation ID until the transaction is confirmed. If the
-        // client loses the response after a successful commit, retrying uses
-        // the same event document and cannot add the received stock twice.
-        const operationId = receiveOperationIds[id] ?? newDocId(COL.stockTransferEvents);
-        setReceiveOperationIds((previous) => ({ ...previous, [id]: operationId }));
+        // The operation key is derived from the transfer progress and submitted
+        // quantities, so a retry after a lost response (even after page reload)
+        // targets the same immutable event and cannot receive the same stock twice.
+        const receiptLines = remaining
+          .filter((line) => line.qty > 0)
+          .map(({ productId, size, qty }) => ({ productId, size, qty }));
+        const signature = transfer.lines
+          .map((line) => line.productId + ':' + line.size + ':' + line.receivedQty)
+          .join('|') + '::' + receiptLines
+          .map((line) => line.productId + ':' + line.size + ':' + line.qty)
+          .join('|');
         await receiveStockTransfer(
           id,
-          operationId,
-          remaining.filter((line) => line.qty > 0).map(({ productId, size, qty }) => ({ productId, size, qty })),
+          receiveOperationId(id, signature),
+          receiptLines,
           transferActor,
         );
         setReceiveQuantities((previous) => { const next = { ...previous }; delete next[id]; return next; });
-        setReceiveOperationIds((previous) => { const next = { ...previous }; delete next[id]; return next; });
       }
       toast.success(action === 'approve' ? 'تم اعتماد التحويل' : action === 'ship' ? 'تم إرسال التحويل' : action === 'receive' ? 'تم تأكيد استلام الكميات' : action === 'reject' ? 'تم رفض طلب التحويل' : 'تم إلغاء طلب التحويل');
     } catch (err) {
