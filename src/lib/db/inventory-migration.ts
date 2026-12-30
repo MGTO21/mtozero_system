@@ -43,6 +43,27 @@ export interface InventoryMigrationPreview {
   generatedAt: number;
 }
 
+/**
+ * Builds the exact El Obeid target payload that a future approved migration
+ * writer may persist. Kept separate from Firestore so it can be tested without
+ * touching production data.
+ */
+export function buildElobeidInventoryCandidate(
+  productId: string,
+  rawProduct: Record<string, unknown>,
+) {
+  if (!productId) throw new AppError('معرّف المنتج غير صالح.');
+  return {
+    branchId: 'elobeid' as const,
+    productId,
+    sizes: normalizeStoredSizes(rawProduct),
+    appliedOps: [],
+    migrationVersion: 1,
+    migrationSource: 'legacy-products-v1' as const,
+    updatedAt: rawProduct.updatedAt ?? null,
+  };
+}
+
 function countSizes(sizes: SizeStock[]) {
   return {
     sizeCount: sizes.length,
