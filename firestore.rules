@@ -546,8 +546,12 @@ service cloud.firestore {
 
     /* ---------- stock counts ---------- */
     match /stockCounts/{countId} {
-      allow read: if member();
-      allow create: if member() && request.resource.data.countedBy == request.auth.uid;
+      allow read: if member()
+        && (!('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
+      allow create: if member()
+        && request.resource.data.countedBy == request.auth.uid
+        && request.resource.data.branchId is string
+        && canAccessBranch(request.resource.data.branchId);
       // A count is evidence of what was found on a given day — append only.
       allow update, delete: if false;
     }
