@@ -67,12 +67,12 @@ export default function DailyClosePage() {
   // Only the paid-for part of a return leaves the drawer; the rest cancelled debt.
   const refunded = branchReturns.reduce((sum, r) => sum + r.cashRefunded, 0);
   // Goods that came back today, valued at what they were sold for — not cash.
-  const returnedValue = returns.data.reduce((sum, r) => sum + r.refundAmount, 0);
+  const returnedValue = branchReturns.reduce((sum, r) => sum + r.refundAmount, 0);
 
   // Cash that physically changed hands today, whenever the goods were sold.
   const cashFromSales = branchSales.reduce((sum, s) => sum + Math.min(s.amountPaid, saleTotal(s)), 0);
   const cashIn = cashFromSales + repaid;
-  const newDebt = sales.data.reduce((sum, s) => sum + saleDue(s), 0);
+  const newDebt = branchSales.reduce((sum, s) => sum + saleDue(s), 0);
   const drawer = cashIn - refunded - expenseTotal;
 
   const byChannel = useMemo(() => {
@@ -85,7 +85,7 @@ export default function DailyClosePage() {
       map.set(s.channel, entry);
     }
     return [...map.entries()].sort((a, b) => b[1].revenue - a[1].revenue);
-  }, [sales.data]);
+  }, [branchSales]);
 
   const bySeller = useMemo(() => {
     const map = new Map<string, { count: number; revenue: number }>();
@@ -114,7 +114,7 @@ export default function DailyClosePage() {
     ];
     if (branchReturns.length > 0) {
       lines.push(
-        `مرتجعات: ${num(returns.data.length)} قطعة بقيمة ${money(returnedValue)}`,
+        `مرتجعات: ${num(branchReturns.length)} قطعة بقيمة ${money(returnedValue)}`,
         `  • نقد مرجّع للعميل: ${money(refunded)}`,
       );
     }
