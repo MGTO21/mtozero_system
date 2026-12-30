@@ -99,6 +99,7 @@ export interface ConsumedLot {
 /** A delivery of goods. Several can be grouped while staying individually visible. */
 export interface Shipment {
   id: string;
+  branchId: BranchId;
   code: string;
   name: string;
   supplier?: string;
@@ -116,6 +117,7 @@ export interface Shipment {
 /** A named bundle of shipments. Members keep their own identity inside it. */
 export interface ShipmentGroup {
   id: string;
+  branchId: BranchId;
   name: string;
   note?: string;
   createdAt: Timestamp | null;
