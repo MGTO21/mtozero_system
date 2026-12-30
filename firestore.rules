@@ -37,6 +37,21 @@ service cloud.firestore {
       return member() && profile().role == 'owner';
     }
 
+
+    // Branch-scoped access is derived from the trusted users/{uid} profile.
+    // A client-supplied branchId is never sufficient to grant access.
+    function canAccessBranch(branchId) {
+      return isOwner() || (member() && profile().branchId == branchId);
+    }
+
+    function canAccessTransfer(data) {
+      return isOwner()
+        || (member() && (
+          profile().branchId == data.sourceBranchId
+          || profile().branchId == data.destinationBranchId
+        ));
+    }
+
     /* ---------- users ---------- */
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isOwner());
@@ -77,6 +92,35 @@ service cloud.firestore {
         && request.resource.data.city is string
         && request.resource.data.isActive is bool;
       allow delete: if false;
+    }
+
+    /* ---------- branch-scoped data (read-only foundation) ---------- */
+    // These collections are introduced before their write workflows. Reads are
+    // constrained to the authenticated user's assigned branch; owners remain
+    // central. Writes stay denied until branch-aware transactions are in place.
+    match /branchProducts/{branchProductId} {
+      allow read: if member() && canAccessBranch(resource.data.branchId);
+      allow create, update, delete: if false;
+    }
+
+    match /inventory/{inventoryId} {
+      allow read: if member() && canAccessBranch(resource.data.branchId);
+      allow create, update, delete: if false;
+    }
+
+    match /stockTransfers/{transferId} {
+      allow read: if member() && canAccessTransfer(resource.data);
+      allow create, update, delete: if false;
+    }
+
+    match /stockTransferEvents/{eventId} {
+      allow read: if member() && canAccessTransfer(resource.data);
+      allow create, update, delete: if false;
+    }
+
+    match /branchAuditLogs/{logId} {
+      allow read: if isOwner() || (member() && profile().branchId == resource.data.branchId);
+      allow create, update, delete: if false;
     }
 
     /* ---------- products ---------- */
