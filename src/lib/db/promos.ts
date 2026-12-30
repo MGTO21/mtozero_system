@@ -207,17 +207,27 @@ export function cardFields(customer: {
  * never cost the shop a sale, a new customer or a referral reward. A stale card
  * is corrected by the next write or by "publish all cards".
  */
-export function publishCard(phone: string, customer: Parameters<typeof cardFields>[0]): void {
+function cardDocumentId(phone: string, branchId: Customer['branchId']): string {
+  // Keep legacy El Obeid cards addressable by phone; other branches get their
+  // own public wallet document so the same phone can be a separate customer.
+  return branchId === 'elobeid' ? phone : `${branchId}__${phone}`;
+}
+
+export function publishCard(
+  phone: string,
+  customer: Parameters<typeof cardFields>[0],
+  branchId: Customer['branchId'] = 'elobeid',
+): void {
   if (!phone) return;
   try {
-    void setDoc(doc(db(), COL.cards, phone), cardFields(customer)).catch(() => undefined);
+    void setDoc(doc(db(), COL.cards, cardDocumentId(phone, branchId)), cardFields(customer)).catch(() => undefined);
   } catch {
     // Silent on purpose — see above.
   }
 }
 
-export async function getCard(phone: string): Promise<CustomerCard | null> {
-  const snap = await getDoc(doc(db(), COL.cards, phone));
+export async function getCard(phone: string, branchId: Customer['branchId'] = 'elobeid'): Promise<CustomerCard | null> {
+  const snap = await getDoc(doc(db(), COL.cards, cardDocumentId(phone, branchId)));
   return snap.exists() ? mapCard(snap.data()) : null;
 }
 
@@ -230,7 +240,7 @@ export async function publishAllCards(customers: Customer[]): Promise<number> {
   const withPhone = customers.filter((c) => c.phone);
   for (let i = 0; i < withPhone.length; i += 400) {
     const batch = writeBatch(db());
-    for (const c of withPhone.slice(i, i + 400)) batch.set(doc(db(), COL.cards, c.phone), cardFields(c));
+    for (const c of withPhone.slice(i, i + 400)) batch.set(doc(db(), COL.cards, cardDocumentId(c.phone, c.branchId)), cardFields(c));
     await settle(batch.commit(), 15000);
   }
   return withPhone.length;
@@ -305,6 +315,6 @@ export async function grantCredit(
     };
   });
 
-  publishCard(customer.phone, next.card);
+  publishCard(customer.phone, next.card, customer.branchId);
   await logActivity(actor, 'granted_credit', `أهدى ${customer.name} رصيد ${value} ج — ${reason.trim()} (الرصيد الآن ${next.balance} ج)`);
 }
