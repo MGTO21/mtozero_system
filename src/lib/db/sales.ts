@@ -553,8 +553,6 @@ export async function recordSale(
       let branchInventoryData: Record<string, unknown> | null = null;
       let branchListPrice: number | null = null;
       let sizes: ReturnType<typeof normalizeStoredSizes>;
-      const reservedBySize = { ...((actor.branchId === 'elobeid' ? data.reservedBySize : branchInventoryData?.reservedBySize) as Record<string, number> | undefined ?? {}) };
-
       if (actor.branchId === 'elobeid') {
         sizes = normalizeStoredSizes(data);
       } else {
