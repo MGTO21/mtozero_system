@@ -105,7 +105,7 @@ function compareExisting(
     const size = targetRow.size as string;
     if (actualBySize.has(size)) issues.push(`duplicate_target_size:${size}`);
     actualBySize.set(size, targetRow);
-    if (!Number.isFinite(Number(targetRow.qty)) || Number(targetRow.qty) < 0 || !Number.isInteger(Number(targetRow.qty))) {
+    if (typeof targetRow.qty !== 'number' || !Number.isFinite(targetRow.qty) || targetRow.qty < 0 || !Number.isInteger(targetRow.qty)) {
       issues.push(`invalid_target_quantity:${size}`);
     }
     if (targetRow.lots !== undefined && !Array.isArray(targetRow.lots)) {
@@ -117,9 +117,9 @@ function compareExisting(
           return;
         }
         const value = lot as Record<string, unknown>;
-        const validQty = Number.isFinite(Number(value.qty)) && Number(value.qty) > 0 && Number.isInteger(Number(value.qty));
-        const validCost = Number.isFinite(Number(value.costPrice)) && Number(value.costPrice) >= 0;
-        const validReceivedAt = Number.isFinite(Number(value.receivedAt)) && Number(value.receivedAt) >= 0;
+        const validQty = typeof value.qty === 'number' && Number.isFinite(value.qty) && value.qty > 0 && Number.isInteger(value.qty);
+        const validCost = typeof value.costPrice === 'number' && Number.isFinite(value.costPrice) && value.costPrice >= 0;
+        const validReceivedAt = typeof value.receivedAt === 'number' && Number.isFinite(value.receivedAt) && value.receivedAt >= 0;
         const validShipment = value.shipmentId === null || typeof value.shipmentId === 'string';
         if (!validQty || !validCost || !validReceivedAt || !validShipment) {
           issues.push(`invalid_target_lot:${size}:${index}`);
@@ -197,7 +197,7 @@ export async function previewElobeidInventoryMigration(
       const size = sourceRow.size as string;
       if (seenSizes.has(size)) sourceIssues.push(`duplicate_legacy_size:${size}`);
       seenSizes.add(size);
-      if (!Number.isFinite(Number(sourceRow.qty)) || Number(sourceRow.qty) < 0 || !Number.isInteger(Number(sourceRow.qty))) {
+      if (typeof sourceRow.qty !== 'number' || !Number.isFinite(sourceRow.qty) || sourceRow.qty < 0 || !Number.isInteger(sourceRow.qty)) {
         sourceIssues.push(`invalid_legacy_quantity:${size}`);
       }
       if (sourceRow.lots !== undefined && !Array.isArray(sourceRow.lots)) {
