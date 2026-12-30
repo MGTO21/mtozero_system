@@ -39,6 +39,9 @@ export interface InventoryMigrationPreview {
   ready: number;
   alreadyMigrated: number;
   conflicts: number;
+  /** El Obeid inventory documents whose product no longer exists in legacy products. */
+  orphanTargetCount: number;
+  orphanTargets: string[];
   products: InventoryMigrationProductPreview[];
   generatedAt: number;
 }
@@ -151,6 +154,11 @@ export async function previewElobeidInventoryMigration(
     getDocs(collection(firestore, COL.inventory)),
   ]);
   const targets = new Map(inventorySnapshot.docs.map((snapshot) => [snapshot.id, snapshot.data()]));
+  const legacyProductIds = new Set(productSnapshot.docs.map((snapshot) => snapshot.id));
+  const orphanTargets = inventorySnapshot.docs
+    .filter((snapshot) => snapshot.id.startsWith('elobeid__') && !legacyProductIds.has(snapshot.id.slice('elobeid__'.length)))
+    .map((snapshot) => snapshot.id)
+    .sort();
   const products: InventoryMigrationProductPreview[] = productSnapshot.docs.map((snapshot) => {
     const raw = snapshot.data();
     const sizes = normalizeStoredSizes(raw);
@@ -196,7 +204,9 @@ export async function previewElobeidInventoryMigration(
     totalLots: sum('lotCount'),
     ready: products.filter((product) => product.status === 'ready').length,
     alreadyMigrated: products.filter((product) => product.status === 'already_migrated').length,
-    conflicts: products.filter((product) => product.status === 'conflict').length,
+    conflicts: products.filter((product) => product.status === 'conflict').length + orphanTargets.length,
+    orphanTargetCount: orphanTargets.length,
+    orphanTargets,
     products,
     generatedAt: Date.now(),
   };
