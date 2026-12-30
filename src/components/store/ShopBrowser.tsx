@@ -262,7 +262,7 @@ export function ShopBrowser({ items: initialItems, newDays, categories }: { item
       ) : (
         <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 sm:gap-x-5">
           {visible.map((item, i) => (
-            <ProductTile key={item.id} item={item} newDays={newDays} priority={i < 4} />
+            <ProductTile key={item.id} item={item} newDays={newDays} priority={i < 4} branchId={branchId} />
           ))}
         </div>
       )}
