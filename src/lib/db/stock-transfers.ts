@@ -69,8 +69,8 @@ export async function requestStockTransfer(
   if (input.lines.length === 0) throw new AppError('أضف صنفاً واحداً على الأقل للتحويل.');
   const merged = new Map<string, RequestLine>();
   for (const line of input.lines) {
-    const qty = Math.floor(line.qty);
-    if (!line.productId || !line.size.trim() || qty <= 0) throw new AppError('راجع الصنف والمقاس والكمية في طلب التحويل.');
+    const qty = line.qty;
+    if (!line.productId || !line.size.trim() || !Number.isInteger(qty) || qty <= 0) throw new AppError('راجع الصنف والمقاس والكمية في طلب التحويل.');
     const key = line.productId + '|' + line.size.trim();
     const previous = merged.get(key);
     merged.set(key, previous
@@ -227,8 +227,8 @@ export async function receiveStockTransfer(
     const requested = new Map<string, number>();
     let totalReceived = 0;
     for (const item of quantities) {
-      const qty = Math.floor(item.qty);
-      if (qty < 0) throw new AppError('كمية الاستلام لا يمكن أن تكون سالبة.');
+      const qty = item.qty;
+      if (!Number.isInteger(qty) || qty < 0) throw new AppError('كمية الاستلام لا يمكن أن تكون سالبة.');
       const key = item.productId + '|' + item.size;
       requested.set(key, (requested.get(key) ?? 0) + qty);
       totalReceived += qty;
