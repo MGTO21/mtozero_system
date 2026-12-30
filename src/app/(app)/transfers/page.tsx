@@ -9,7 +9,7 @@ import { ErrorBlock, SkeletonRows } from '@/components/ui/Feedback';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useBranches } from '@/lib/db/branches';
 import { useBranchInventory } from '@/lib/db/branch-inventory';
-import { errorMessage, COL } from '@/lib/db/collections';
+import { AppError, errorMessage, COL } from '@/lib/db/collections';
 import { useProducts } from '@/lib/db/products';
 import {
   approveStockTransfer,
@@ -119,7 +119,7 @@ export default function TransfersPage() {
           });
         if (remaining.some((line) => !Number.isInteger(line.qty) || line.qty < 0 || line.qty > line.max)
           || remaining.every((line) => line.qty === 0)) {
-          throw new Error('أدخل كميات صحيحة لا تتجاوز المتبقي، وبكمية واحدة على الأقل.');
+          throw new AppError('أدخل كميات صحيحة لا تتجاوز المتبقي، وبكمية واحدة على الأقل.');
         }
         await receiveStockTransfer(
           id,
