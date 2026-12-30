@@ -435,10 +435,19 @@ service cloud.firestore {
         && dataBranch(request.resource.data) == dataBranch(resource.data)
         // Only sale totals, wallet rewards/spending, and editable profile fields may change.
         // This prevents arbitrary edits to customer ownership and referral metadata.
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
-          'totalSpent', 'totalOrders', 'lastPurchaseAt'
-        ])
+        && (
+          // Home-branch staff and the owner may perform normal customer operations.
+          (canAccessBranch(dataBranch(resource.data))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
+              'totalSpent', 'totalOrders', 'lastPurchaseAt'
+            ]))
+          // Cross-branch referrals may only touch the referrer's wallet counters.
+          || (!canAccessBranch(dataBranch(resource.data))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'creditBalance', 'creditEarned', 'referralCount'
+            ]))
+        )
         && request.resource.data.referralCode == resource.data.referralCode
         && request.resource.data.phone == resource.data.phone
         && request.resource.data.referredBy == resource.data.referredBy
