@@ -22,6 +22,7 @@ type DuplicateCode = { code: string; customerIds: string[] };
 export interface BranchDataMigrationPreview {
   generatedAt: number;
   branches: BranchRecord[];
+  missingCoreBranches: string[];
   collections: CollectionAudit[];
   duplicatePhonesAcrossBranches: DuplicateIdentity[];
   duplicatePhonesWithinBranch: DuplicateIdentity[];
@@ -95,7 +96,8 @@ export async function previewBranchDataMigration(
     name: String(doc.data().name ?? doc.id),
     isActive: doc.data().isActive !== false,
   })).sort((a, b) => a.id.localeCompare(b.id));
-  const knownBranches = new Set(['elobeid', 'omdurman', ...branches.map((branch) => branch.id)]);
+  const knownBranches = new Set(branches.map((branch) => branch.id));
+  const missingCoreBranches = ['elobeid', 'omdurman'].filter((id) => !knownBranches.has(id));
 
   const customers = new Map(customerSnap.docs.map((doc) => [doc.id, doc.data()]));
   const sales = new Map(saleSnap.docs.map((doc) => [doc.id, doc.data()]));
@@ -246,6 +248,7 @@ export async function previewBranchDataMigration(
   return {
     generatedAt: Date.now(),
     branches,
+    missingCoreBranches,
     collections: [
       auditCollection('customers', customerSnap.docs, knownBranches),
       auditCollection('sales', saleSnap.docs, knownBranches),
