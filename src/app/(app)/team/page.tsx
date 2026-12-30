@@ -10,15 +10,26 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
 import { createEmployee, updateUser, useUsers } from '@/lib/db/users';
+import { setBranchManager, useBranches } from '@/lib/db/branches';
 import { formatDate } from '@/lib/format';
 import { ROLE_LABEL, type AppUser, type BranchId, type Role } from '@/lib/types';
 
 export default function TeamPage() {
   const { data: users, loading, error } = useUsers();
+  const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
   const { profile } = useAuth();
   const actor = useActor();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+
+  async function assignManager(branchId: BranchId, managerUid: string) {
+    try {
+      await setBranchManager({ uid: actor.uid, role: profile?.role ?? 'employee' }, branchId, managerUid || null);
+      toast.success('تم تحديث مدير الفرع');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
 
   async function toggle(user: AppUser, patch: Partial<AppUser>) {
     try {
@@ -40,6 +51,31 @@ export default function TeamPage() {
           </Button>
         }
       />
+
+      <section className="surface mb-4 p-3.5">
+        <h2 className="text-[0.95rem] font-extrabold">مديرو الفروع</h2>
+        <p className="mt-1 text-[0.76rem] leading-relaxed text-fg-3">
+          مدير الفرع المستقبِل يستطيع اعتماد طلبات التحويل الواردة إليه، والمالك يستطيع الاعتماد أيضاً.
+        </p>
+        {branchesError ? <ErrorBlock message={branchesError} /> : null}
+        {branchesLoading ? <SkeletonRows count={2} /> : branches.map((branch) => {
+          const eligible = users.filter((user) => user.role === 'employee' && user.isActive && user.branchId === branch.id);
+          return (
+            <label key={branch.id} className="mt-3 flex flex-wrap items-center gap-2 text-[0.82rem] font-bold">
+              <span className="min-w-24">{branch.name}</span>
+              <select
+                className="field !h-9 min-w-0 flex-1 !py-1 text-[0.8rem]"
+                value={branch.managerUid ?? ''}
+                onChange={(event) => void assignManager(branch.id, event.target.value)}
+                aria-label={`مدير ${branch.name}`}
+              >
+                <option value="">بدون مدير محدد</option>
+                {eligible.map((user) => <option key={user.uid} value={user.uid}>{user.name}</option>)}
+              </select>
+            </label>
+          );
+        })}
+      </section>
 
       {error ? <ErrorBlock message={error} /> : null}
 
