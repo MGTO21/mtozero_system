@@ -163,6 +163,10 @@ service cloud.firestore {
         && request.resource.data.sourceBranchId is string
         && request.resource.data.destinationBranchId is string
         && request.resource.data.sourceBranchId != request.resource.data.destinationBranchId
+        && exists(/databases/$(database)/documents/branches/$(request.resource.data.sourceBranchId))
+        && exists(/databases/$(database)/documents/branches/$(request.resource.data.destinationBranchId))
+        && get(/databases/$(database)/documents/branches/$(request.resource.data.sourceBranchId)).data.isActive == true
+        && get(/databases/$(database)/documents/branches/$(request.resource.data.destinationBranchId)).data.isActive == true
         && canAccessBranch(request.resource.data.sourceBranchId)
         && request.resource.data.status == 'pending'
         && request.resource.data.requestedBy == request.auth.uid
