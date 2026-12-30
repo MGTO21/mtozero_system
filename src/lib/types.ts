@@ -31,6 +31,17 @@ export const SIZE_KIND_LABEL: Record<SizeKind, { title: string; hint: string }> 
   none: { title: 'بدون مقاسات', hint: 'عطور، شنط، إكسسوارات — مقاس واحد' },
 };
 export type Role = 'owner' | 'employee';
+
+export type BranchId = 'elobeid' | 'omdurman' | (string & {});
+
+export interface Branch {
+  id: BranchId;
+  name: string;
+  city: string;
+  isActive: boolean;
+  createdAt: Timestamp | null;
+  createdBy: string;
+}
 export type PaymentStatus = 'paid' | 'debt' | 'partial';
 export type Channel = 'whatsapp' | 'facebook' | 'in_person' | 'website' | 'other';
 
