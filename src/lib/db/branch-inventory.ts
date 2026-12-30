@@ -128,10 +128,20 @@ export async function applyBranchInventoryOperation(
       return false;
     }
     const changed = mutate(current);
+    const reservedBySize = (current.reservedBySize && typeof current.reservedBySize === 'object'
+      ? current.reservedBySize : {}) as Record<string, number>;
+    for (const reservedSize of Object.keys(reservedBySize)) {
+      const reservedQty = Math.max(0, Number(reservedBySize[reservedSize] ?? 0));
+      const physicalQty = changed.sizes.find((row) => row.size === reservedSize)?.qty ?? 0;
+      if (physicalQty < reservedQty) {
+        throw new AppError('لا يمكن خفض مخزون مقاس عليه حجوزات طلبات إلكترونية.');
+      }
+    }
     tx.set(inventoryRef, {
       branchId,
       productId,
       sizes: changed.sizes,
+      reservedBySize,
       appliedOps: markApplied(current, opId),
       updatedAt: serverTimestamp(),
     }, { merge: false });
