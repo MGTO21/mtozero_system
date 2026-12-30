@@ -35,17 +35,23 @@ function mapSizes(raw: unknown): SizeStock[] {
   return raw
     .filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
     .map((row) => {
-      const lots = Array.isArray(row.lots)
+      const storedLots = Array.isArray(row.lots)
         ? row.lots.map((lot) => ({
             shipmentId: typeof lot?.shipmentId === 'string' ? lot.shipmentId : null,
             qty: Math.max(0, Math.floor(Number(lot?.qty ?? 0))),
             costPrice: Math.max(0, Number(lot?.costPrice ?? 0)),
             receivedAt: Math.max(0, Number(lot?.receivedAt ?? 0)),
-          }))
+          })).filter((lot) => lot.qty > 0)
         : [];
-      const qty = lots.length
-        ? lots.reduce((sum, lot) => sum + lot.qty, 0)
-        : Math.max(0, Math.floor(Number(row.qty ?? 0)));
+      // Legacy rows without lot detail must remain sellable and preserve the
+      // invariant qty === sum(lots[].qty), even before migration enriches them.
+      const legacyQty = Math.max(0, Math.floor(Number(row.qty ?? 0)));
+      const lots = storedLots.length
+        ? storedLots
+        : legacyQty > 0
+          ? [{ shipmentId: null, qty: legacyQty, costPrice: 0, receivedAt: 0 }]
+          : [];
+      const qty = lots.reduce((sum, lot) => sum + lot.qty, 0);
       return { size: String(row.size ?? ''), qty, lots };
     })
     .filter((row) => row.size.length > 0);
