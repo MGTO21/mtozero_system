@@ -101,3 +101,9 @@ test('shipment and stock-count history hooks are branch-filtered for new branche
   assert.match(shipments, /where\('branchId', '==', scopedBranch\)/);
   assert.match(stocktake, /where\('branchId', '==', scopedBranch\)/);
 });
+
+test('referral history remains cross-branch but is scoped to either involved branch', () => {
+  assert.match(customers, /or\([\s\S]*where\('referrerBranchId', '==', scopedBranch\)[\s\S]*where\('referredBranchId', '==', scopedBranch\)/);
+  const referralIndexes = indexes.indexes.filter((index) => index.collectionGroup === 'referrals');
+  assert.equal(referralIndexes.length, 2);
+});

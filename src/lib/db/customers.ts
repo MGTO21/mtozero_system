@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   orderBy,
+  or,
   query,
   runTransaction,
   serverTimestamp,
@@ -77,9 +78,23 @@ export function mapReferral(id: string, raw: Record<string, unknown>): Referral 
 }
 
 export function useReferrals() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Referral>(
-    () => query(collection(db(), COL.referrals), orderBy('createdAt', 'desc')),
-    [],
+    () => {
+      if (!profile) return null;
+      return scopedBranch
+        ? query(
+            collection(db(), COL.referrals),
+            or(
+              where('referrerBranchId', '==', scopedBranch),
+              where('referredBranchId', '==', scopedBranch),
+            ),
+            orderBy('createdAt', 'desc'),
+          )
+        : query(collection(db(), COL.referrals), orderBy('createdAt', 'desc'));
+    },
+    [profile?.uid, isOwner, scopedBranch],
     mapReferral,
   );
 }
