@@ -5,6 +5,7 @@ export const COL = {
   stockTransfers: 'stockTransfers',
   stockTransferEvents: 'stockTransferEvents',
   branchAuditLogs: 'branchAuditLogs',
+  stockOperationReceipts: 'stockOperationReceipts',
   products: 'products',
   sales: 'sales',
   expenses: 'expenses',
