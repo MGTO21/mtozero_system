@@ -691,6 +691,8 @@ export interface DebtPayment {
  */
 export interface Customer {
   id: string;
+  /** Home branch for customer identity and wallet; legacy records belong to El Obeid. */
+  branchId: BranchId;
   name: string;
   /** Normalized to 249XXXXXXXXX so the same person is never stored twice. */
   phone: string;
@@ -716,8 +718,12 @@ export interface Referral {
   id: string;
   referrerId: string;
   referrerName: string;
+  /** Branch that owns the referrer's customer wallet. */
+  referrerBranchId: BranchId;
   referredId: string;
   referredName: string;
+  /** Branch where the referred customer's qualifying purchase occurred. */
+  referredBranchId: BranchId;
   saleId: string;
   reward: number;
   createdAt: Timestamp | null;
