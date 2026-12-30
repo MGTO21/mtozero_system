@@ -23,6 +23,12 @@ export const dynamic = 'force-dynamic';
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(req: Request) {
+  // Public guest checkout has no authenticated session. Bound the request before
+  // parsing JSON so oversized bodies cannot consume unbounded server memory.
+  const contentLength = Number(req.headers.get('content-length') ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > 32 * 1024) {
+    return json({ error: 'حجم الطلب كبير — قلّل البيانات وجرّب تاني.' }, 413);
+  }
   if (!adminConfigured()) {
     console.error('orders: FIREBASE_SERVICE_ACCOUNT is not set');
     return json({ error: 'الطلبات ما شغالة من الموقع هسع — أرسل طلبك في واتساب.' }, 503);
@@ -35,7 +41,13 @@ export async function POST(req: Request) {
     return json({ error: 'الطلب ما وصل كامل — جرّب تاني.' }, 400);
   }
   if (!isOrderId(body.id)) return json({ error: 'الطلب ما وصل كامل — جرّب تاني.' }, 400);
-  const fulfilment = body.fulfilment === 'pickup' ? 'pickup' : 'delivery';
+  if (body.fulfilment !== 'delivery' && body.fulfilment !== 'pickup') {
+    return json({ error: 'اختار طريقة استلام صحيحة.' }, 400);
+  }
+  if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 30) {
+    return json({ error: 'عدد الأصناف في الطلب غير صحيح.' }, 400);
+  }
+  const fulfilment = body.fulfilment;
 
   try {
     const [config, catalog] = await Promise.all([fetchStoreConfig(), fetchCatalog(true)]);

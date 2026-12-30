@@ -213,3 +213,10 @@ test('website order pricing rejects fractional quantities and duplicate-line lim
   assert.match(orderModel, /if \(qty > MAX_LINE_QTY\)/);
   assert.match(orderModel, /return normalized\.map/);
 });
+
+
+test('public order API bounds request size and rejects invalid fulfilment or line arrays', () => {
+  assert.match(orderRoute, /content-length[\s\S]*32 \* 1024/);
+  assert.match(orderRoute, /body\.fulfilment !== 'delivery' && body\.fulfilment !== 'pickup'/);
+  assert.match(orderRoute, /!Array\.isArray\(body\.items\)[\s\S]*body\.items\.length > 30/);
+});
