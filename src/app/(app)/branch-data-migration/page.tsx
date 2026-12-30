@@ -49,6 +49,7 @@ export default function BranchDataMigrationPage() {
       + preview.returnsMissingSale + preview.returnsBranchMismatch
       + preview.referralsMissingReferrer + preview.referralsMissingReferred
       + preview.referralsMissingBranchAttribution + preview.referralsBranchMismatch
+      + preview.transfersInvalidBranchReferences + preview.transferEventsInvalidBranchReferences
     : 0;
   const identityIssues = preview
     ? preview.duplicatePhonesAcrossBranches.length
@@ -133,6 +134,8 @@ export default function BranchDataMigrationPage() {
               <AuditRow label="إحالات بلا عميل مُحال موجود" value={preview.referralsMissingReferred} />
               <AuditRow label="إحالات ينقصها إسناد الفرعين" value={preview.referralsMissingBranchAttribution} />
               <AuditRow label="إسناد فرع الإحالة لا يطابق العميل" value={preview.referralsBranchMismatch} />
+              <AuditRow label="تحويلات بفروع مصدر/وجهة غير صالحة" value={preview.transfersInvalidBranchReferences} />
+              <AuditRow label="أحداث تحويل بفروع غير صالحة" value={preview.transferEventsInvalidBranchReferences} />
             </div>
           </section>
 
