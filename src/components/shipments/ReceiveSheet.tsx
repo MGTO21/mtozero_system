@@ -61,7 +61,7 @@ export function ReceiveSheet({ shipment, onClose }: { shipment: Shipment | null;
     if (!shipment) return;
     setBusy(true);
     try {
-      const result = await submitReceive(shipment, lines, actor);
+      const result = await submitReceive(shipment, lines, { ...actor, branchId: shipment.branchId });
       toast.success(
         result.queued
           ? `حُفظ استلام ${totalUnits} قطعة على الجهاز — يُضاف للمخزون عند عودة الشبكة`
