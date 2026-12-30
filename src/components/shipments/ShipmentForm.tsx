@@ -8,18 +8,20 @@ import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
 import { createShipment, updateShipment } from '@/lib/db/shipments';
 import { dateKey, parseDateKey } from '@/lib/format';
-import type { Shipment } from '@/lib/types';
+import type { BranchId, Shipment } from '@/lib/types';
 
 export function ShipmentForm({
   open,
   onClose,
   shipment,
   existing,
+  branchId,
 }: {
   open: boolean;
   onClose: () => void;
   shipment: Shipment | null;
   existing: Shipment[];
+  branchId: BranchId;
 }) {
   const actor = useActor();
   const toast = useToast();
@@ -43,13 +45,13 @@ export function ShipmentForm({
     setBusy(true);
     try {
       if (shipment) {
-        await updateShipment(shipment, { name: name.trim(), supplier, extraCost, note }, actor);
+        await updateShipment(shipment, { name: name.trim(), supplier, extraCost, note }, { ...actor, branchId });
         toast.success('تم حفظ التعديلات');
       } else {
         await createShipment(
           { name, supplier, extraCost, arrivedAt: parseDateKey(arrived) ?? new Date(), note },
           existing,
-          actor,
+          { ...actor, branchId },
         );
         toast.success('تمت إضافة الشحنة');
       }
