@@ -15,6 +15,7 @@ const stocktake = read('../src/lib/db/stocktake.ts');
 const storeOrders = read('../src/lib/db/store.ts');
 const orderPage = read('../src/app/(app)/orders/page.tsx');
 const orderRoute = read('../src/app/api/orders/route.ts');
+const admin = read('../src/lib/social/admin.ts');
 const indexes = JSON.parse(read('../firestore.indexes.json'));
 
 function section(source, start, end) {
@@ -196,4 +197,11 @@ test('new-branch employees cannot read other branches sales, money movements, st
 
 test('offline replay restores branch identity from the durable outbox entry when resolving customers', () => {
   assert.match(outbox, /ensureCustomer\([\s\S]*\{ \.\.\.entry\.actor, branchId: entry\.branchId \}/);
+});
+
+test('idempotent website order retries return the persisted order snapshot', () => {
+  assert.match(admin, /export async function readDocument\(collection: string, id: string\)/);
+  assert.match(admin, /decodeFields\(document\.fields \?\? \{\}\)/);
+  assert.match(orderRoute, /if \(result === 'exists'\)[\s\S]*readDocument\('orders', body\.id\)/);
+  assert.match(orderRoute, /return json\(\{[\s\S]*\.\.\.existing/);
 });

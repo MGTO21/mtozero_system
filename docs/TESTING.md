@@ -856,3 +856,6 @@
 ## 57. استعادة هوية الفرع عند مزامنة العمليات المؤجلة
 
 يحمل سجل outbox قيمة `branchId` مستقلة وثابتة وقت إنشاء العملية. عند إعادة تشغيل عملية بيع بعد انقطاع الشبكة، تُمرّر هذه الهوية إلى إنشاء/مطابقة العميل بدلاً من الاعتماد على كائن actor القديم الذي لا يحتوي branchId. هذا يمنع تسجيل عميل الفرع الخطأ بعد تبديل الحساب أو إعادة المزامنة.
+
+
+58. **Website order retry idempotency:** submit an order, then replay the same order ID with altered request data. The API must return the stored order snapshot (including original branch, item prices and customer details), not echo the altered retry payload. Confirm a new ID still creates a separate order.
