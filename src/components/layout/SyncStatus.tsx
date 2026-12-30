@@ -6,6 +6,7 @@ import { IconAlert, IconOffline, IconQueue, IconSync } from '@/components/ui/Ico
 import { useOnlineStatus } from '@/lib/hooks/useFirestore';
 import { useOutbox, type OutboxEntry } from '@/lib/offline/outbox';
 import { syncOutbox } from '@/lib/offline/operations';
+import type { BranchId } from '@/lib/types';
 
 export interface QueueSummary {
   /** This user's operations waiting for a connection. */
@@ -34,10 +35,10 @@ export function useQueueSummary(uid: string | undefined): QueueSummary {
  * on a slow timer while anything is waiting — `navigator.onLine` is optimistic,
  * a phone on a weak tower says "online" and still cannot reach anything.
  */
-export function useSyncDriver(uid: string | undefined, pendingCount: number) {
+export function useSyncDriver(uid: string | undefined, branchId: BranchId | undefined, pendingCount: number) {
   useEffect(() => {
-    if (!uid) return;
-    const kick = () => void syncOutbox(uid);
+    if (!uid || !branchId) return;
+    const kick = () => void syncOutbox(uid, branchId);
     kick();
     const onVisible = () => {
       if (document.visibilityState === 'visible') kick();
@@ -48,13 +49,13 @@ export function useSyncDriver(uid: string | undefined, pendingCount: number) {
       window.removeEventListener('online', kick);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [uid]);
+  }, [uid, branchId]);
 
   useEffect(() => {
-    if (!uid || pendingCount === 0) return;
-    const timer = window.setInterval(() => void syncOutbox(uid), 20000);
+    if (!uid || !branchId || pendingCount === 0) return;
+    const timer = window.setInterval(() => void syncOutbox(uid, branchId), 20000);
     return () => window.clearInterval(timer);
-  }, [uid, pendingCount]);
+  }, [uid, branchId, pendingCount]);
 }
 
 /**
