@@ -99,9 +99,6 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
       await applyReceive(entry.id, op, entry.actor);
       return;
     case 'count':
-      if (entry.actor.branchId !== 'elobeid') {
-        throw new AppError('الجرد لهذا الفرع غير مفعّل بعد. مسار الجرد الحالي ما زال يستخدم مخزون المنتجات المشترك.');
-      }
       return applyCount(entry.id, op, entry.actor, entry.at);
     case 'adjust':
       if (entry.actor.branchId !== 'elobeid') {
