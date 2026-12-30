@@ -393,8 +393,11 @@ service cloud.firestore {
           || (
             request.resource.data.groupId is string
             && existsAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId))
-            && getAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId)).data.branchId
-              == (('branchId' in resource.data) ? resource.data.branchId : 'elobeid')
+            && (
+              ('branchId' in getAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId)).data)
+                ? getAfter(/databases/$(database)/documents/shipmentGroups/$(request.resource.data.groupId)).data.branchId
+                : 'elobeid'
+            ) == (('branchId' in resource.data) ? resource.data.branchId : 'elobeid')
           )
         );
       // Deleting a shipment would orphan the lots that reference it.
