@@ -23,6 +23,7 @@ import {
   pendingSales,
 } from '@/lib/offline/overlay';
 import type {
+  BranchId,
   Channel,
   ConsumedLot,
   DebtPayment,
@@ -124,6 +125,7 @@ export function mapSale(id: string, raw: Record<string, unknown>): Sale {
 
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     items,
     profit: Number(raw.profit ?? 0),
     customerName: (raw.customerName as string) || undefined,
@@ -145,6 +147,7 @@ export function mapSale(id: string, raw: Record<string, unknown>): Sale {
 function mapPayment(id: string, raw: Record<string, unknown>): DebtPayment {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     saleId: String(raw.saleId ?? ''),
     customerName: String(raw.customerName ?? ''),
     amount: Number(raw.amount ?? 0),
@@ -157,6 +160,7 @@ function mapPayment(id: string, raw: Record<string, unknown>): DebtPayment {
 export function mapReturn(id: string, raw: Record<string, unknown>): SaleReturn {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     saleId: String(raw.saleId ?? ''),
     productId: String(raw.productId ?? ''),
     productName: String(raw.productName ?? ''),
@@ -429,7 +433,7 @@ export function validateSale(
  */
 export async function recordSale(
   input: SaleInput,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<{ saleId: string; remaining: RemainingStock; alreadyApplied: boolean }> {
   const lines = input.lines.map((l) => ({ ...l, qty: Math.floor(l.qty) }));
@@ -540,6 +544,7 @@ export async function recordSale(
     }
 
     tx.set(saleRef, {
+      branchId: actor.branchId,
       items,
       // Credit and discounts are a real cost to the shop, so they come out of profit too.
       profit: items.reduce((sum, it) => sum + it.profit, 0) - credit - priced.promo,
@@ -622,7 +627,7 @@ export async function recordSale(
 export async function recordPayment(
   saleId: string,
   amount: number,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<void> {
   if (amount <= 0) throw new AppError('أدخل مبلغاً أكبر من صفر.');
@@ -646,6 +651,7 @@ export async function recordPayment(
       paymentStatus: statusFor(saleTotal(sale), nextPaid),
     });
     tx.set(paymentRef, {
+      branchId: sale.branchId,
       saleId,
       customerName: sale.customerName ?? '',
       amount,
@@ -680,7 +686,7 @@ export async function recordReturn(
   itemIndex: number,
   qty: number,
   reason: string,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<void> {
   const returnQty = Math.floor(qty);
@@ -763,6 +769,7 @@ export async function recordReturn(
     });
 
     tx.set(returnRef, {
+      branchId: fresh.branchId,
       saleId: fresh.id,
       productId: line.productId,
       productName: line.productName,
