@@ -309,3 +309,14 @@ test('expiry worker defers delivered orders until the sale transaction consumes 
   assert.match(cleanup, /order\?\.status === 'delivered'[\s\S]*result: 'deferred'/);
   assert.match(cleanup, /if \(outcome === 'deferred'\) deferred\+\+/);
 });
+
+
+test('reservation consumption requires the matching website sale in the same transaction', () => {
+  const reservationRules = section(rules, 'match /websiteReservations/{reservationId}', '/* ---------- online store');
+  assert.match(reservationRules, /request\.resource\.data\.status == 'consumed'/);
+  assert.match(reservationRules, /getAfter\([\s\S]*websiteOrderId == reservationId/);
+  assert.match(reservationRules, /getAfter\([\s\S]*\.data\.channel == 'website'/);
+  const sales = read('../src/lib/db/sales.ts');
+  assert.match(sales, /websiteOrderId: input\.reservationId/);
+  assert.match(sales, /saleId: saleRef\.id/);
+});
