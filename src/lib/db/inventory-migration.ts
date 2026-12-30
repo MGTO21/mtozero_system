@@ -53,13 +53,18 @@ function countSizes(sizes: SizeStock[]) {
 
 /** Compare normalized legacy stock to an existing target without changing either. */
 function compareExisting(
+  productId: string,
   expected: SizeStock[],
   existing: Record<string, unknown>,
 ): string[] {
   const issues: string[] = [];
   if (existing.branchId !== 'elobeid') issues.push('target_branch_mismatch');
-  if (typeof existing.productId !== 'string') issues.push('target_product_id_missing');
-  else if (existing.productId.length === 0) issues.push('target_product_id_empty');
+  if (existing.productId !== productId) issues.push('target_product_id_mismatch');
+  // An identical-looking document is not proof that this migration created it.
+  // Require a durable marker before classifying it as safely migrated.
+  if (existing.migrationVersion !== 1 || existing.migrationSource !== 'legacy-products-v1') {
+    issues.push('migration_marker_missing_or_unknown');
+  }
 
   const rawSizes = Array.isArray(existing.sizes) ? existing.sizes : [];
   const actualBySize = new Map<string, Record<string, unknown>>();
@@ -125,12 +130,24 @@ export async function previewElobeidInventoryMigration(
     const raw = snapshot.data();
     const sizes = normalizeStoredSizes(raw);
     const counts = countSizes(sizes);
+    const rawSizes = Array.isArray(raw.sizes) ? raw.sizes : [];
+    const sourceIssues: string[] = [];
+    const seenSizes = new Set<string>();
+    for (const row of rawSizes) {
+      if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
+        sourceIssues.push('invalid_legacy_size_row');
+        continue;
+      }
+      const size = (row as Record<string, unknown>).size as string;
+      if (seenSizes.has(size)) sourceIssues.push(`duplicate_legacy_size:${size}`);
+      seenSizes.add(size);
+    }
     const targetId = branchInventoryId('elobeid' as BranchId, snapshot.id);
     const target = targets.get(targetId);
-    const issues = target ? compareExisting(sizes, target) : [];
-    const status = target
-      ? issues.length === 0 ? 'already_migrated' : 'conflict'
-      : 'ready';
+    const issues = [...sourceIssues, ...(target ? compareExisting(snapshot.id, sizes, target) : [])];
+    const status = issues.length > 0
+      ? target ? 'conflict' : 'conflict'
+      : target ? 'already_migrated' : 'ready';
     return {
       productId: snapshot.id,
       productName: String(raw.name ?? snapshot.id),
