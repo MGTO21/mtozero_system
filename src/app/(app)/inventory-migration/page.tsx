@@ -47,7 +47,7 @@ function issueLabel(issue: string) {
 }
 
 export default function InventoryMigrationPage() {
-  const { isOwner } = useAuth();
+  const { isOwner, profile } = useAuth();
   const actor = useActor();
   const toast = useToast();
   const [preview, setPreview] = useState<InventoryMigrationPreview | null>(null);
@@ -58,7 +58,7 @@ export default function InventoryMigrationPage() {
     setLoading(true);
     setError('');
     try {
-      const result = await previewElobeidInventoryMigration(actor);
+      const result = await previewElobeidInventoryMigration({ uid: actor.uid, role: profile?.role ?? '' });
       setPreview(result);
       toast.success('اكتملت المعاينة — لم يتم تعديل أي بيانات');
     } catch (err) {
