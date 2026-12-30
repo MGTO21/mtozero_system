@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
+import { useConfirm } from '@/components/ui/Confirm';
 import { ErrorBlock, SkeletonRows } from '@/components/ui/Feedback';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useBranches } from '@/lib/db/branches';
@@ -36,6 +37,7 @@ export default function TransfersPage() {
   const { profile } = useAuth();
   const actor = useActor();
   const toast = useToast();
+  const { confirm, dialog } = useConfirm();
   const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
   const { data: products, loading: productsLoading } = useProducts();
   const owner = profile?.role === 'owner';
@@ -133,6 +135,18 @@ export default function TransfersPage() {
     } finally {
       setBusy('');
     }
+  }
+
+  async function confirmTerminalAction(id: string, action: 'reject' | 'cancel') {
+    const accepted = await confirm({
+      title: action === 'reject' ? 'رفض طلب التحويل' : 'إلغاء طلب التحويل',
+      message: action === 'reject'
+        ? 'سيتم رفض الطلب ولن يتمكن الفرع المصدر من إرساله. هل تريد المتابعة؟'
+        : 'سيتم إلغاء الطلب قبل الشحن. لن يتم تغيير المخزون. هل تريد المتابعة؟',
+      confirmLabel: action === 'reject' ? 'رفض الطلب' : 'إلغاء الطلب',
+      danger: true,
+    });
+    if (accepted) await runAction(id, action);
   }
 
   const canRequest = owner || Boolean(profile?.branchId);
@@ -260,8 +274,8 @@ export default function TransfersPage() {
               </ul>
               <div className="flex flex-wrap gap-2">
                 {transfer.status === 'pending' && canApprove ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'approve')}>اعتماد التحويل</Button> : null}
-                {transfer.status === 'pending' && canReject ? <Button size="sm" variant="secondary" disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'reject')}>رفض الطلب</Button> : null}
-                {(transfer.status === 'pending' || transfer.status === 'approved') && canCancel ? <Button size="sm" variant="ghost" disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'cancel')}>إلغاء الطلب</Button> : null}
+                {transfer.status === 'pending' && canReject ? <Button size="sm" variant="secondary" disabled={busy !== ''} onClick={() => void confirmTerminalAction(transfer.id, 'reject')}>رفض الطلب</Button> : null}
+                {(transfer.status === 'pending' || transfer.status === 'approved') && canCancel ? <Button size="sm" variant="ghost" disabled={busy !== ''} onClick={() => void confirmTerminalAction(transfer.id, 'cancel')}>إلغاء الطلب</Button> : null}
                 {transfer.status === 'approved' && canShip ? <Button size="sm" loading={busy === transfer.id} disabled={busy !== ''} onClick={() => void runAction(transfer.id, 'ship')}>تأكيد الإرسال</Button> : null}
                 {(transfer.status === 'shipped' || transfer.status === 'partially_received') && canReceive ? (
                   <div className="w-full space-y-2 rounded-card border border-line p-3">
@@ -295,6 +309,7 @@ export default function TransfersPage() {
           );
         })}
       </section>
+      {dialog}
     </>
   );
 }
