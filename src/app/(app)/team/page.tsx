@@ -11,7 +11,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
 import { createEmployee, updateUser, useUsers } from '@/lib/db/users';
 import { formatDate } from '@/lib/format';
-import { ROLE_LABEL, type AppUser, type Role } from '@/lib/types';
+import { ROLE_LABEL, type AppUser, type BranchId, type Role } from '@/lib/types';
 
 export default function TeamPage() {
   const { data: users, loading, error } = useUsers();
@@ -72,6 +72,8 @@ export default function TeamPage() {
                     {ROLE_LABEL[u.role]}
                   </span>
                 </div>
+
+                <div className="mt-2 text-[0.76rem] font-semibold text-fg-3">{u.role === 'owner' ? 'إدارة مركزية' : `الفرع: ${u.branchId === 'omdurman' ? 'أم درمان' : 'الأبيض'}`}</div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 ">
                   {u.role === 'employee' ? (
@@ -159,13 +161,14 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>('employee');
+  const [branchId, setBranchId] = useState<BranchId>('elobeid');
   const [canSeeProfit, setCanSeeProfit] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function save() {
     setBusy(true);
     try {
-      await createEmployee({ name, email, password, phone, role, canSeeProfit }, actor);
+      await createEmployee({ name, email, password, phone, role, canSeeProfit, branchId }, actor);
       toast.success('تم إنشاء الحساب');
       setName('');
       setEmail('');
@@ -263,7 +266,16 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
         </div>
 
         {role === 'employee' ? (
-          <Toggle label="يسمح له برؤية الأرباح" checked={canSeeProfit} onChange={setCanSeeProfit} />
+          <>
+            <div>
+              <label className="label" htmlFor="u-branch">الفرع التابع له</label>
+              <select id="u-branch" className="field" value={branchId} onChange={(e) => setBranchId(e.target.value as BranchId)}>
+                <option value="elobeid">الأبيض</option>
+                <option value="omdurman">أم درمان</option>
+              </select>
+            </div>
+            <Toggle label="يسمح له برؤية الأرباح" checked={canSeeProfit} onChange={setCanSeeProfit} />
+          </>
         ) : null}
       </div>
     </Sheet>
