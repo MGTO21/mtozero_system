@@ -29,10 +29,10 @@ export async function GET(req: Request) {
           reservedBySize[line.size] = Math.max(0, Number(reservedBySize[line.size] ?? 0) - line.qty);
           if (reservedBySize[line.size] === 0) delete reservedBySize[line.size];
         }
-        return [{ path, data: { ...current, reservedBySize, updatedAt: new Date() } }];
+        return [{ path, data: { reservedBySize, updatedAt: new Date() }, updateMask: ['reservedBySize', 'updatedAt'] }];
       });
-      writes.push({ path: reservationPath, data: { ...reservation, status: delivered ? 'consumed' : 'expired', updatedAt: new Date() } });
-      if (order) writes.push({ path: orderPath, data: { ...order, reservationStatus: delivered ? 'consumed' : 'expired', updatedAt: new Date() } });
+      writes.push({ path: reservationPath, data: { status: delivered ? 'consumed' : 'expired', updatedAt: new Date() }, updateMask: ['status', 'updatedAt'] });
+      if (order) writes.push({ path: orderPath, data: { reservationStatus: delivered ? 'consumed' : 'expired', updatedAt: new Date() }, updateMask: ['reservationStatus', 'updatedAt'] });
       return { result: delivered ? 'consumed' as const : 'released' as const, writes };
     });
     if (outcome === 'released') released++;
