@@ -77,6 +77,21 @@ export default function TeamPage() {
 
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 ">
                   {u.role === 'employee' ? (
+                    <label className="inline-flex items-center gap-2 text-[0.8rem] font-bold">
+                      <span>الفرع</span>
+                      <select
+                        className="field !h-9 !w-auto !py-1 text-[0.78rem]"
+                        value={u.branchId === 'omdurman' ? 'omdurman' : 'elobeid'}
+                        onChange={(e) => void toggle(u, { branchId: e.target.value as BranchId })}
+                        disabled={isSelf}
+                        aria-label={`فرع ${u.name}`}
+                      >
+                        <option value="elobeid">الأبيض</option>
+                        <option value="omdurman">أم درمان</option>
+                      </select>
+                    </label>
+                  ) : null}
+                  {u.role === 'employee' ? (
                     <Toggle
                       label="يرى الأرباح"
                       checked={u.canSeeProfit}
