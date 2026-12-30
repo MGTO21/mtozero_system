@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { useOutbox } from '@/lib/offline/outbox';
 import {
@@ -195,17 +196,22 @@ function mergeById<T extends { id: string; createdAt: Timestamp | null }>(server
 /* ---------- queries ---------- */
 
 export function useSalesBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  // Non-white branches have fully attributed new records. Keep El Obeid broad
+  // until its legacy documents have been backfilled with branchId.
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<Sale>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.sales),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapSale,
   );
   const outbox = useOutbox();
@@ -220,9 +226,17 @@ export function useSalesBetween(from: Date | null, to: Date | null) {
 
 /** Every sale still carrying a balance. Sorted client-side to avoid a composite index. */
 export function useOpenDebts() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<Sale>(
-    () => query(collection(db(), COL.sales), where('paymentStatus', 'in', ['debt', 'partial'])),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.sales),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          where('paymentStatus', 'in', ['debt', 'partial']),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapSale,
   );
   const outbox = useOutbox();
@@ -241,17 +255,20 @@ export function useOpenDebts() {
  * on an earlier day, so a daily close cannot be computed from sales alone.
  */
 export function usePaymentsBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<DebtPayment>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.payments),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapPayment,
   );
   const outbox = useOutbox();
@@ -270,17 +287,20 @@ export function usePaymentsBetween(from: Date | null, to: Date | null) {
  * invisible in both the day's sales and its debt repayments.
  */
 export function useReturnsBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<SaleReturn>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.returns),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapReturn,
   );
   const outbox = useOutbox();

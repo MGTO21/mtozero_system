@@ -65,3 +65,14 @@ test('legacy stock operations are blocked for non-El Obeid branches', () => {
   assert.match(outbox, /الجرد لهذا الفرع غير مفعّل بعد/);
   assert.match(outbox, /تعديل المخزون لهذا الفرع غير مفعّل بعد/);
 });
+
+test('new-branch data hooks add branch filters and wait for the profile', () => {
+  const salesHooks = read('../src/lib/db/sales.ts');
+  const expenseHooks = read('../src/lib/db/expenses.ts');
+  const customerHooks = read('../src/lib/db/customers.ts');
+  assert.match(salesHooks, /where\('branchId', '==', scopedBranch\)/);
+  assert.match(expenseHooks, /where\('branchId', '==', scopedBranch\)/);
+  assert.match(customerHooks, /where\('branchId', '==', scopedBranch\)/);
+  assert.match(salesHooks, /if \(!profile \|\| !from \|\| !to\) return null/);
+  assert.match(customerHooks, /if \(profile\)[\s\S]*\? query\(/);
+});

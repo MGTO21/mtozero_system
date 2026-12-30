@@ -340,3 +340,10 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 - `/stocktake` lets the owner select a branch; staff are pinned to their assigned branch. Non-El Obeid counts use `inventory` and durable stock-count receipts; El Obeid remains on `products`. See test case 39. This is not yet emulator-verified.
 
 - `/shipments` lets the owner select a branch; staff are pinned to their branch. New shipments and groups carry `branchId`, and receiving for non-El Obeid writes FIFO lots to `inventory` via `receiveBranchInventory`. The old El Obeid flow remains on `products`. Test case 40; no Emulator verification yet.
+
+
+### استعلامات البيانات للفروع الجديدة
+
+- Hooks المبيعات والديون والتسديدات والمرتجعات والمصروفات والعملاء تضيف شرط `branchId` لموظف أي فرع غير الأبيض، ولا تبدأ القراءة قبل تحميل profile.
+- الأبيض يظل على القراءة الواسعة مؤقتاً لأن السجلات القديمة بلا `branchId` يجب أن تظل ظاهرة فيه؛ المالك يقرأ كل الفروع.
+- هذا تحسين لنطاق الاستعلام وتقليل البيانات المحمّلة في واجهة الفروع الجديدة، وليس بديلاً عن قواعد Firestore. قواعد القراءة ما زالت واسعة حتى يكتمل ترحيل السجلات القديمة واختبارات Emulator.

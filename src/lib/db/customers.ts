@@ -16,6 +16,7 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { whatsappNumber } from '@/lib/format';
 import { settle } from '@/lib/offline/write';
@@ -45,9 +46,17 @@ export function mapCustomer(id: string, raw: Record<string, unknown>): Customer 
 }
 
 export function useCustomers() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Customer>(
-    () => query(collection(db(), COL.customers), orderBy('lastPurchaseAt', 'desc')),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.customers),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('lastPurchaseAt', 'desc'),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapCustomer,
   );
 }
@@ -106,7 +115,11 @@ export async function findCustomerByPhone(
   const normalized = whatsappNumber(phone);
   if (!normalized) return null;
   const snap = await getDocs(
-    query(collection(db(), COL.customers), where('phone', '==', normalized)),
+    query(
+      collection(db(), COL.customers),
+      where('phone', '==', normalized),
+      ...(branchId !== 'elobeid' ? [where('branchId', '==', branchId)] : []),
+    ),
   );
   const match = snap.docs.find((item) => mapCustomer(item.id, item.data()).branchId === branchId);
   return match ? mapCustomer(match.id, match.data()) : null;

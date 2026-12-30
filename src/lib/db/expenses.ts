@@ -11,6 +11,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { settle } from '@/lib/offline/write';
 import type { Expense } from '@/lib/types';
@@ -31,17 +32,20 @@ export function mapExpense(id: string, raw: Record<string, unknown>): Expense {
 }
 
 export function useExpensesBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Expense>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.expenses),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('date', '>=', Timestamp.fromDate(from)),
         where('date', '<=', Timestamp.fromDate(to)),
         orderBy('date', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapExpense,
   );
 }
