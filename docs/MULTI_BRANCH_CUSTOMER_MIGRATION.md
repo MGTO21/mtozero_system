@@ -15,6 +15,10 @@ This document records the safe sequence before customer, wallet-credit, and debt
 - Debt repayments are stamped with the originating sale's branch, but the sale and debt collections are still globally readable and current UI queries are not branch-scoped.
 - Public `cards/{phone}` documents are keyed only by phone and expose one wallet balance. This cannot safely represent two independent customer records with the same phone in different branches.
 
+## Read-only preflight now available
+
+The owner-only route `/branch-data-migration` now scans customer, sale, debt-payment, return and expense branch fields; checks sale/customer, payment/sale and return/sale references; and reports duplicate phone identities and global referral codes plus referral attribution mismatches. It does not write or repair records. It does not yet inspect shipments, stocktakes, orders, inventory or credit grants, and it is not a replacement for a backfill or Emulator rules tests.
+
 ## Confirmed referral policy
 
 **Referrals are shared across all branches; they are not branch-isolated.**
