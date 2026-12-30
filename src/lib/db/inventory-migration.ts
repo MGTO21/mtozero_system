@@ -9,7 +9,7 @@
 
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { BranchId, SizeStock } from '@/lib/types';
+import type { SizeStock } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { normalizeStoredSizes } from './products';
 import { branchInventoryId } from './branch-inventory';
@@ -175,7 +175,7 @@ export async function previewElobeidInventoryMigration(
       if (seenSizes.has(size)) sourceIssues.push(`duplicate_legacy_size:${size}`);
       seenSizes.add(size);
     }
-    const targetId = branchInventoryId('elobeid' as BranchId, snapshot.id);
+    const targetId = branchInventoryId('elobeid', snapshot.id);
     const target = targets.get(targetId);
     const issues = [...sourceIssues, ...(target ? compareExisting(snapshot.id, sizes, target) : [])];
     const status = issues.length > 0 ? 'conflict' : target ? 'already_migrated' : 'ready';
