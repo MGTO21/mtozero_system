@@ -97,7 +97,7 @@ export default function DailyClosePage() {
       map.set(s.soldByName, entry);
     }
     return [...map.entries()].sort((a, b) => b[1].revenue - a[1].revenue);
-  }, [sales.data]);
+  }, [branchSales]);
 
   const isToday = day === dateKey(new Date());
   const loading = sales.loading || payments.loading || returns.loading || expenses.loading;
@@ -189,20 +189,20 @@ export default function DailyClosePage() {
             <dl className="divide-y divide-line ">
               <Row label="مبيعات اليوم" value={money(totals.revenue)} hint={`${num(totals.transactions)} عملية · ${num(totals.units)} قطعة`} />
               <Row label="+ نقد من مبيعات اليوم" value={money(cashFromSales)} tone="good" />
-              <Row label="+ تسديد ديون سابقة" value={money(repaid)} tone="good" hint={payments.data.length ? `${num(payments.data.length)} تسديد` : 'لا يوجد'} />
-              {returns.data.length > 0 ? (
+              <Row label="+ تسديد ديون سابقة" value={money(repaid)} tone="good" hint={branchPayments.length ? `${num(branchPayments.length)} تسديد` : 'لا يوجد'} />
+              {branchReturns.length > 0 ? (
                 <Row
                   label="− نقد مرجّع (مرتجعات)"
                   value={money(refunded)}
                   tone="bad"
                   hint={
                     refunded < returnedValue
-                      ? `${num(returns.data.length)} مرتجع بقيمة ${money(returnedValue)} — الباقي خُصم من الدين`
+                      ? `${num(branchReturns.length)} مرتجع بقيمة ${money(returnedValue)} — الباقي خُصم من الدين`
                       : `${num(returns.data.length)} مرتجع`
                   }
                 />
               ) : null}
-              <Row label="− مصروفات" value={money(expenseTotal)} tone="bad" hint={expenses.data.length ? `${num(expenses.data.length)} مصروف` : 'لا يوجد'} />
+              <Row label="− مصروفات" value={money(expenseTotal)} tone="bad" hint={branchExpenses.length ? `${num(branchExpenses.length)} مصروف` : 'لا يوجد'} />
               <Row label="= صافي الصندوق" value={money(drawer)} big />
             </dl>
           </section>
