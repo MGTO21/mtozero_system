@@ -54,6 +54,7 @@ export default function TransfersPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [receiveQuantities, setReceiveQuantities] = useState<Record<string, Record<string, string>>>({});
+  const [receiveOperationIds, setReceiveOperationIds] = useState<Record<string, string>>({});
 
   const branchOptions = useMemo(() => branches.filter((branch) => branch.isActive), [branches]);
 
@@ -121,13 +122,19 @@ export default function TransfersPage() {
           || remaining.every((line) => line.qty === 0)) {
           throw new AppError('أدخل كميات صحيحة لا تتجاوز المتبقي، وبكمية واحدة على الأقل.');
         }
+        // Keep one operation ID until the transaction is confirmed. If the
+        // client loses the response after a successful commit, retrying uses
+        // the same event document and cannot add the received stock twice.
+        const operationId = receiveOperationIds[id] ?? newDocId(COL.stockTransferEvents);
+        setReceiveOperationIds((previous) => ({ ...previous, [id]: operationId }));
         await receiveStockTransfer(
           id,
-          newDocId(COL.stockTransferEvents),
+          operationId,
           remaining.filter((line) => line.qty > 0).map(({ productId, size, qty }) => ({ productId, size, qty })),
           transferActor,
         );
         setReceiveQuantities((previous) => { const next = { ...previous }; delete next[id]; return next; });
+        setReceiveOperationIds((previous) => { const next = { ...previous }; delete next[id]; return next; });
       }
       toast.success(action === 'approve' ? 'تم اعتماد التحويل' : action === 'ship' ? 'تم إرسال التحويل' : action === 'receive' ? 'تم تأكيد استلام الكميات' : action === 'reject' ? 'تم رفض طلب التحويل' : 'تم إلغاء طلب التحويل');
     } catch (err) {
