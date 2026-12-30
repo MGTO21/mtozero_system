@@ -322,3 +322,5 @@ The legacy sale UI and transaction still read and decrement the shared products 
 
 
 Legacy stock receive, stock count, stock adjustment, and return paths also still mutate the shared `products` collection. Keep non-El Obeid guards at both the Outbox boundary and the exported data-service boundary (`applyReceive`, `applyCount`, `applyAdjust`, `recordReturn`) until each flow is converted to branch inventory.
+
+- `/branch-inventory` شاشة مالك لإدارة كميات كل فرع عبر `useBranchInventory` و`adjustBranchInventory`. الزيادة تنشئ دفعة يدوية بتكلفتها، والنقص يخصم من دفعات الفرع. هذه الشاشة لا تعني أن البيع أو الاستلام أو الجرد أو المرتجعات انتقلت إلى النموذج الفرعي؛ اختبر الحالة 36، ولا تنفذ ترحيلاً تلقائياً من المنتجات القديمة.
