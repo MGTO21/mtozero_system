@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
 import { ErrorBlock, SkeletonRows } from '@/components/ui/Feedback';
@@ -14,6 +14,7 @@ import type { BranchProduct, Product, BranchId } from '@/lib/types';
 
 export default function BranchPricingPage() {
   const actor = useActor();
+  const { profile } = useAuth();
   const toast = useToast();
   const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
   const { data: products, loading: productsLoading, error: productsError } = useProducts();
@@ -42,7 +43,7 @@ export default function BranchPricingPage() {
               product={product}
               setting={settings.find((row) => row.productId === product.id)}
               branchId={branchId}
-              actor={actor}
+              actor={{ uid: actor.uid, role: profile?.role ?? '' }}
               onSaved={() => toast.success('تم حفظ إعدادات ' + product.name)}
               onError={(message) => toast.error(message)}
             />
@@ -64,7 +65,7 @@ function BranchPriceRow({
   product: Product;
   setting?: BranchProduct;
   branchId: BranchId;
-  actor: { uid: string; name: string };
+  actor: { uid: string; role: string };
   onSaved: () => void;
   onError: (message: string) => void;
 }) {
