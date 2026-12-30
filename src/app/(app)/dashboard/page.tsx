@@ -71,9 +71,9 @@ export default function DashboardPage() {
 
   const at = (s: { createdAt: Parameters<typeof toDate>[0] }) => toDate(s.createdAt)?.getTime() ?? 0;
   const todaySales = branchSales.filter((s) => at(s) >= todayStart.getTime());
-  const yesterdaySales = sales.data.filter((s) => at(s) >= yesterdayStart.getTime() && at(s) < todayStart.getTime());
-  const weekSales = sales.data.filter((s) => at(s) >= weekStart.getTime());
-  const monthSales = sales.data.filter((s) => at(s) >= monthStart.getTime());
+  const yesterdaySales = branchSales.filter((s) => at(s) >= yesterdayStart.getTime() && at(s) < todayStart.getTime());
+  const weekSales = branchSales.filter((s) => at(s) >= weekStart.getTime());
+  const monthSales = branchSales.filter((s) => at(s) >= monthStart.getTime());
 
   const today = summarize(todaySales);
   const yesterday = summarize(yesterdaySales);
