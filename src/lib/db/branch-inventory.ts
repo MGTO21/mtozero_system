@@ -70,10 +70,9 @@ export function mapBranchInventory(id: string, raw: Record<string, unknown>): Br
 }
 
 /**
- * Read-only branch-scoped subscriptions. These are intentionally not wired into
- * existing sales screens until branch-aware transactions and Firestore rules
- * land together; querying the new collections before rules are deployed would
- * correctly be denied by the current production rules.
+ * Branch-scoped read subscriptions. They remain separate from legacy sales
+ * screens until the complete inventory cutover is deployed and verified; the
+ * presence of these queries does not migrate or replace products/{productId}.
  */
 export function useBranchProducts(branchId: BranchId | null) {
   return useLiveQuery<BranchProduct>(
