@@ -209,9 +209,20 @@ export async function previewElobeidInventoryMigration(
             return;
           }
           const value = lot as Record<string, unknown>;
-          const validQty = Number.isFinite(Number(value.qty)) && Number(value.qty) > 0 && Number.isInteger(Number(value.qty));
-          const validCost = Number.isFinite(Number(value.costPrice)) && Number(value.costPrice) >= 0;
-          const validReceivedAt = Number.isFinite(Number(value.receivedAt)) && Number(value.receivedAt) >= 0;
+          // Match the target validator: Firestore lot fields are persisted as
+          // numbers, not numeric strings/null/booleans. Coercion here would let
+          // malformed legacy values pass preflight and then be normalized
+          // differently by downstream stock arithmetic.
+          const validQty = typeof value.qty === 'number'
+            && Number.isFinite(value.qty)
+            && value.qty > 0
+            && Number.isInteger(value.qty);
+          const validCost = typeof value.costPrice === 'number'
+            && Number.isFinite(value.costPrice)
+            && value.costPrice >= 0;
+          const validReceivedAt = typeof value.receivedAt === 'number'
+            && Number.isFinite(value.receivedAt)
+            && value.receivedAt >= 0;
           const validShipment = value.shipmentId === null || typeof value.shipmentId === 'string';
           if (!validQty || !validCost || !validReceivedAt || !validShipment) {
             sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
