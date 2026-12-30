@@ -434,7 +434,9 @@ service cloud.firestore {
       allow get: if true;
       allow list: if false;
       allow create, update: if member();
-      allow delete: if false;
+      // The owner may remove obsolete phone-only keys while migrating public
+      // cards to branch-specific document IDs. Staff cannot delete cards.
+      allow delete: if isOwner();
     }
 
     /* ---------- online store ---------- */
