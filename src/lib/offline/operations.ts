@@ -58,6 +58,11 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
 
   switch (op.kind) {
     case 'sale': {
+      // Reject unsupported branches before resolving/creating a customer. This also
+      // protects legacy outbox entries created before the submitSale UI guard existed.
+      if (entry.actor.branchId !== 'elobeid') {
+        throw new AppError('البيع لهذا الفرع غير مفعّل بعد. مخزون وأسعار الفروع لم تُربط بمسار البيع حتى الآن.');
+      }
       // The customer is resolved here, at the moment the sale actually lands,
       // so a customer typed in offline is matched or created against the server.
       const customer = op.customerPhone.trim()
