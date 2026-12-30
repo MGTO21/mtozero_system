@@ -23,7 +23,7 @@ const SORT_LABEL: Record<Sort, string> = {
  * instant — no reload on a slow connection. The choices are mirrored in the
  * address, so "all our 42s" is a link the shop can send a customer.
  */
-export function ShopBrowser({ items, newDays, categories }: { items: CatalogItem[]; newDays: number; categories: CategoryDef[] }) {
+export function ShopBrowser({ items: initialItems, newDays, categories }: { items: CatalogItem[]; newDays: number; categories: CategoryDef[] }) {
   const known = (c: string | null): 'all' | Category => (c && categories.some((x) => x.id === c) ? c : 'all');
   const nameOf = (c: Category) => categories.find((x) => x.id === c)?.name ?? c;
   const params = useSearchParams();
@@ -38,6 +38,38 @@ export function ShopBrowser({ items, newDays, categories }: { items: CatalogItem
   const featuredOnly = params.get('featured') === '1';
   const mounted = useMounted();
   const mySizes = useMySizes();
+  const [branchId, setBranchId] = useState<'elobeid' | 'omdurman'>('elobeid');
+  const [branchData, setBranchData] = useState<Record<string, { price: number; sizes: CatalogItem['sizes'] }>>({});
+  const [branchReady, setBranchReady] = useState(false);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      const saved = window.localStorage.getItem('mtozero-store-branch-v1');
+      if (saved === 'elobeid' || saved === 'omdurman') setBranchId(saved);
+    } catch {}
+  }, [mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    let active = true;
+    setBranchReady(false);
+    fetch(`/api/store/branch-catalog?branchId=${branchId}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('branch catalog unavailable');
+        return response.json() as Promise<{ items: Array<{ id: string; price: number; sizes: CatalogItem['sizes'] }> }>;
+      })
+      .then((data) => { if (active) setBranchData(Object.fromEntries(data.items.map((item) => [item.id, { price: item.price, sizes: item.sizes }]))); })
+      .catch(() => { if (active) setBranchData({}); })
+      .finally(() => { if (active) setBranchReady(true); });
+    return () => { active = false; };
+  }, [branchId, mounted]);
+
+  const items = branchReady ? initialItems.flatMap((item) => {
+    const branchItem = branchData[item.id];
+    return branchItem ? [{ ...item, price: branchItem.price, compareAtPrice: branchItem.price < item.compareAtPrice ? item.compareAtPrice : 0, sizes: branchItem.sizes }] : [];
+  }) : [];
+
 
   // "/shop?mine=1" (from the home shelf): start on the visitor's saved size.
   useEffect(() => {
@@ -101,6 +133,17 @@ export function ShopBrowser({ items, newDays, categories }: { items: CatalogItem
         {sale ? 'تخفيضات' : featuredOnly ? 'مختارات المحل' : category === 'all' ? 'كل المنتجات' : nameOf(category)}
       </h1>
 
+      <div className="mt-3 flex items-center gap-3">
+        <label className="text-[0.86rem] font-bold text-fg-2" htmlFor="store-branch">الفرع</label>
+        <select id="store-branch" value={branchId} onChange={(event) => {
+          const next = event.target.value === 'omdurman' ? 'omdurman' : 'elobeid';
+          setBranchId(next);
+          try { window.localStorage.setItem('mtozero-store-branch-v1', next); } catch {}
+        }} className="h-10 rounded-card border border-line-strong bg-surface px-3 text-[0.88rem] font-bold">
+          <option value="elobeid">الأبيض</option><option value="omdurman">أم درمان</option>
+        </select>
+        {!branchReady ? <span className="text-[0.78rem] text-fg-3">تحميل أسعار الفرع…</span> : null}
+      </div>
       <div className="mt-4 space-y-3">
         <div className="relative">
           <IconSearch className="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-3" />
