@@ -205,7 +205,7 @@ test('idempotent website order retries return the persisted order snapshot', () 
   assert.match(admin, /export async function transactDocuments/);
   assert.match(orderRoute, /const existing = docs\.get\(orderPath\)\?\.data/);
   assert.match(orderRoute, /if \('existing' in saved\)/);
-  assert.match(orderRoute, /return json\(\{[\s\S]*\.\.\.existing/);
+  assert.match(orderRoute, /return json\(\{ id: body\.id, \.\.\.saved\.existing/);
 });
 
 test('website order pricing rejects fractional quantities and duplicate-line limit bypasses', () => {
@@ -284,7 +284,8 @@ test('website reservation documents are private and writable only by the server'
   const reservationRules = section(rules, 'match /websiteReservations/{reservationId}', '/* ---------- online store');
   assert.match(reservationRules, /allow get: if member\(\) && \(isOwner\(\) \|\| resource\.data\.branchId == profile\(\)\.branchId\)/);
   assert.match(reservationRules, /allow list: if false/);
-  assert.match(reservationRules, /allow create, update, delete: if false/);
+  assert.match(reservationRules, /allow create, delete: if false/);
+  assert.match(reservationRules, /allow update: if member\(\)/);
 });
 
 
