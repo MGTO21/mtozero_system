@@ -79,14 +79,20 @@ export function useReferrals() {
  * Short, speakable code the customer can pass to a friend. Built from the name so
  * it is recognisable, with digits from the phone so it stays unique per person.
  */
-export function makeReferralCode(name: string, phone: string): string {
+export function makeReferralCode(
+  name: string,
+  phone: string,
+  branchId: Customer['branchId'] = 'elobeid',
+): string {
   const letters =
     name
       .replace(/[^\p{L}\p{N}]/gu, '')
       .slice(0, 4)
       .toUpperCase() || 'MTO';
   const digits = phone.replace(/\D/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
-  return `${letters}${digits}`;
+  if (branchId === 'elobeid') return `${letters}${digits}`;
+  const branchTag = branchId.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || 'BR';
+  return `${letters.slice(0, 2)}${branchTag}${digits}`;
 }
 
 /**
@@ -128,17 +134,6 @@ export async function ensureCustomer(
   if (!normalized) return null;
 
   const existing = await findCustomerByPhone(normalized, actor.branchId);
-  if (!existing) {
-    // Public cards are still keyed by phone (cards/{phone}). Until their key
-    // includes branch identity, creating a second branch record for the same
-    // phone would overwrite the first branch's public wallet card.
-    const samePhone = await getDocs(
-      query(collection(db(), COL.customers), where('phone', '==', normalized)),
-    );
-    if (samePhone.docs.some((item) => mapCustomer(item.id, item.data()).branchId !== actor.branchId)) {
-      throw new AppError('رقم الهاتف مسجّل في فرع آخر. دعم نفس الرقم في أكثر من فرع يحتاج تحديث بطاقة العميل أولاً.');
-    }
-  }
   if (existing) {
     // Keep the newest spelling of the name without touching money fields.
     if (input.name.trim() && input.name.trim() !== existing.name) {
@@ -156,7 +151,7 @@ export async function ensureCustomer(
   }
 
   const created = doc(collection(db(), COL.customers));
-  const referralCode = makeReferralCode(name, normalized);
+  const referralCode = makeReferralCode(name, normalized, actor.branchId);
   // The card goes out separately and best-effort: if it cannot be written, the
   // customer must still be created and the sale must still go through.
   const batch = writeBatch(db());
@@ -177,7 +172,7 @@ export async function ensureCustomer(
     createdAt: serverTimestamp(),
   });
   await settle(batch.commit());
-  publishCard(normalized, { name, referralCode, creditBalance: 0, creditEarned: 0, referralCount: 0 });
+  publishCard(normalized, { name, referralCode, creditBalance: 0, creditEarned: 0, referralCount: 0 }, actor.branchId);
 
   await logActivity(actor, 'edited_user', `أضاف العميل "${name}" (${normalized})`);
   return mapCustomer(created.id, {
@@ -255,12 +250,12 @@ export async function awardReferralIfDue(
       createdAt: serverTimestamp(),
     });
 
-    return { referrer: referrer.name, referred: customer.name, card: { phone: referrer.phone, fields: { ...referrer, ...next } } };
+    return { referrer: referrer.name, referred: customer.name, card: { phone: referrer.phone, branchId: referrer.branchId, fields: { ...referrer, ...next } } };
   });
 
   if (result) {
     // The referrer sees the reward on their card — best-effort, outside the transaction.
-    publishCard(result.card.phone, result.card.fields);
+    publishCard(result.card.phone, result.card.fields, result.card.branchId);
     await logActivity(
       actor,
       'awarded_referral',
