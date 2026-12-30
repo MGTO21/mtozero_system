@@ -264,7 +264,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['branchId', 'productId', 'opId', 'operationType', 'createdBy', 'createdAt'])
         && request.resource.data.productId is string
         && request.resource.data.opId is string
-        && request.resource.data.operationType in ['shipment_receive', 'stock_adjust', 'stock_count', 'transfer_receive']
+        && request.resource.data.operationType in ['shipment_receive', 'stock_adjust', 'stock_count', 'transfer_receive', 'sale', 'return']
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && (
