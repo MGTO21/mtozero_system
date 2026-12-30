@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     }
     const lines = [...grouped.entries()].map(([key, qty]) => { const [productId, size] = JSON.parse(key) as [string, string]; return { productId, size, qty }; });
     const catalogById = new Map(catalog.map((item) => [item.id, item]));
-    const inventoryPaths = [...new Set(lines.map((line) => `inventory/${branchId}__${line.productId}`))];
+    const inventoryPaths = [...new Set(lines.map((line) => branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`))];
     const productPaths = [...new Set(lines.map((line) => `branchProducts/${branchId}__${line.productId}`))];
     const orderPath = `orders/${body.id}`, reservationPath = `websiteReservations/${body.id}`;
     const customer = cleanCustomer(body.customer ?? {}, fulfilment);
@@ -76,8 +76,9 @@ export async function POST(req: Request) {
       const priced = lines.map((line) => {
         const product = catalogById.get(line.productId);
         const commercial = docs.get(`branchProducts/${branchId}__${line.productId}`)?.data;
-        const inventory = docs.get(`inventory/${branchId}__${line.productId}`)?.data;
-        if (!product || !commercial || commercial.branchId !== branchId || commercial.isAvailable === false || !inventory || inventory.branchId !== branchId) throw new OrderProblem('المنتج غير متوفر في الفرع المختار حالياً.');
+        const inventoryPath = branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`;
+        const inventory = docs.get(inventoryPath)?.data;
+        if (!product || !commercial || commercial.branchId !== branchId || commercial.isAvailable === false || !inventory || (branchId !== 'elobeid' && inventory.branchId !== branchId)) throw new OrderProblem('المنتج غير متوفر في الفرع المختار حالياً.');
         const size = (Array.isArray(inventory.sizes) ? inventory.sizes : []).find((row) => row && typeof row === 'object' && (row as Record<string, unknown>).size === line.size) as Record<string, unknown> | undefined;
         const physical = Math.max(0, Math.floor(Number(size?.qty ?? 0)));
         const reservedMap = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
@@ -94,7 +95,7 @@ export async function POST(req: Request) {
         reservationExpiresAtMs: expiresAtMs, reservationStatus: 'active' };
       const writes = inventoryPaths.map((path) => {
         const current = docs.get(path)?.data ?? {};
-        const productId = path.slice(`inventory/${branchId}__`.length);
+        const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
         for (const line of priced.filter((x) => x.productId === productId)) reservedBySize[line.size] = Number(reservedBySize[line.size] ?? 0) + line.qty;
         return { path, data: { ...current, branchId, productId, reservedBySize, updatedAt: new Date() } };
