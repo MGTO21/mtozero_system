@@ -576,7 +576,7 @@ export async function recordSale(
         }
         sizes = normalizeStoredSizes(branchInventoryData);
       }
-      const currentReserved = { ...((actor.branchId === 'elobeid' ? data.reservedBySize : branchInventoryData?.reservedBySize) as Record<string, number> | undefined ?? {}) };
+      const currentReserved = { ...(((actor.branchId === 'elobeid' ? data.reservedBySize : branchInventoryData?.reservedBySize) as Record<string, number> | undefined) ?? {}) };
 
       for (const line of productLines) {
         const index = sizes.findIndex((s) => s.size === line.size);
