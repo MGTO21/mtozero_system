@@ -23,10 +23,12 @@ export function ProductTile({
   item,
   newDays = 14,
   priority = false,
+  branchId = 'elobeid',
 }: {
   item: CatalogItem;
   newDays?: number;
   priority?: boolean;
+  branchId?: 'elobeid' | 'omdurman';
 }) {
   const mounted = useMounted();
   const wishlist = useWishlist();
@@ -47,7 +49,7 @@ export function ProductTile({
   return (
     <div className="tile group relative">
       <div className="relative aspect-[4/5] overflow-hidden rounded-card bg-sunken">
-        <Link href={`/p/${item.id}`} className="block h-full w-full" tabIndex={-1} aria-hidden="true">
+        <Link href={`/p/${item.id}?branch=${branchId}`} className="block h-full w-full" tabIndex={-1} aria-hidden="true">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={productImagePath(item.id, item.thumbHash, item.imageUrl)}
