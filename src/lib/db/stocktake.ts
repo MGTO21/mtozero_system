@@ -15,7 +15,7 @@ import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { AdjustOp, CountLineOp, CountOp } from '@/lib/offline/outbox';
 import { settle } from '@/lib/offline/write';
-import type { Product, SizeStock, StockCount, StockCountLine } from '@/lib/types';
+import type { BranchId, Product, SizeStock, StockCount, StockCountLine } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 import { applyManualQty, applyStockOperation, markApplied, normalizeStoredSizes } from './products';
@@ -136,7 +136,15 @@ async function shiftProduct(
  * products already corrected by this count are skipped, and the count record
  * is keyed by the same id.
  */
-export async function applyCount(opId: string, op: CountOp, actor: { uid: string; name: string }, at: number) {
+export async function applyCount(
+  opId: string,
+  op: CountOp,
+  actor: { uid: string; name: string; branchId: BranchId },
+  at: number,
+) {
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('الجرد لهذا الفرع غير مفعّل بعد. مسار الجرد الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+  }
   const byProduct = new Map<string, CountLineOp[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
@@ -209,7 +217,14 @@ export function adjustmentLines(
   return lines;
 }
 
-export async function applyAdjust(opId: string, op: AdjustOp, actor: { uid: string; name: string }) {
+export async function applyAdjust(
+  opId: string,
+  op: AdjustOp,
+  actor: { uid: string; name: string; branchId: BranchId },
+) {
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+  }
   await shiftProduct(
     opId,
     op.productId,
