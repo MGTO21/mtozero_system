@@ -133,6 +133,19 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    /* ---------- permanent stock-operation receipts ---------- */
+    match /stockOperationReceipts/{receiptId} {
+      allow read: if member();
+      allow create: if member()
+        && request.resource.data.keys().hasOnly(['productId', 'opId', 'operationType', 'createdBy', 'createdAt'])
+        && request.resource.data.productId is string
+        && request.resource.data.opId is string
+        && request.resource.data.operationType in ['shipment_receive', 'stock_adjust', 'stock_count']
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     /* ---------- products ---------- */
     match /products/{productId} {
       allow read: if member();
