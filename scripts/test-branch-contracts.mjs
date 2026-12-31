@@ -256,6 +256,7 @@ test('public website checkout rate-limits successful orders per hashed client IP
   assert.match(orderRoute, /websiteOrderRateLimits/);
   assert.match(orderRoute, /RATE_LIMIT_WINDOW_MS = 15 \* 60 \* 1000/);
   assert.match(orderRoute, /MAX_ORDERS_PER_WINDOW = 10/);
+  assert.match(orderRoute, /err\.message === RATE_LIMIT_MESSAGE \? 429 : 422/);
   assert.match(orderRoute, /if \(previousCount >= MAX_ORDERS_PER_WINDOW\)/);
   assert.match(orderRoute, /if \(existing\) return \{ result: \{ existing \}, writes: \[\] \}/);
   assert.match(orderRoute, /updateMask: \['windowStartMs', 'count', 'updatedAt'\]/);
