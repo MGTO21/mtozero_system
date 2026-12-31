@@ -41,25 +41,26 @@ test('new customers must be created in the authenticated branch', () => {
 
 test('customer branch ownership is immutable and mutable fields are allow-listed', () => {
   assert.match(customerRules, /dataBranch\(request\.resource\.data\) == dataBranch\(resource\.data\)/);
+  assert.match(customerRules, /canAccessBranch\(dataBranch\(resource\.data\)\)/);
   assert.match(customerRules, /affectedKeys\(\)\.hasOnly\([\s\S]*'name',[\s\S]*'creditBalance'/);
-  assert.match(customerRules, /!canAccessBranch\(dataBranch\(resource\.data\)\)[\s\S]*affectedKeys\(\)\.hasOnly\(\[[\s\S]*'creditBalance',[\s\S]*'creditEarned',[\s\S]*'referralCount'/);
+  assert.doesNotMatch(customerRules, /!canAccessBranch\(dataBranch\(resource\.data\)\)/);
 });
 
-test('referral records are tied to a real first sale and configured reward', () => {
-  assert.match(referralRules, /request\.resource\.data\.saleId == referralId/);
-  assert.match(referralRules, /request\.resource\.data\.reward == get\([\s\S]*settings\/shop[\s\S]*\.data\.referralReward/);
-  assert.match(referralRules, /canAccessSale\(request\.resource\.data\.saleId\)/);
-  assert.match(referralRules, /\.data\.customerId == request\.resource\.data\.referredId/);
-  assert.match(referralRules, /\.data\.totalOrders == 1/);
-  assert.match(referralRules, /allow update, delete: if false/);
-  assert.match(customers, /doc\(db\(\), COL\.referrals, saleId\)/);
+test('referral awards are tied to a real first sale and configured reward on the server', () => {
+  assert.match(referralRoute, /referrals\/\$\{saleId\}/);
+  assert.match(referralRoute, /sale\.customerId !== customerId/);
+  assert.match(referralRoute, /settings\.referralReward/);
+  assert.match(referralRoute, /Number\(referred\.totalOrders \?\? 0\) !== 1/);
+  assert.match(referralRoute, /referrerBranchId: referrerBranch/);
+  assert.match(referralRoute, /referredBranchId: referredBranch/);
+  assert.match(referralRules, /allow create, update, delete: if false/);
 });
 
 test('cross-branch referral remains global and records both branch identities', () => {
-  assert.match(customers, /referrerBranchId: referrer\.branchId/);
-  assert.match(customers, /referredBranchId: customer\.branchId/);
-  assert.match(referralRules, /dataBranch\(get\([\s\S]*referredId[\s\S]*\.data\) == request\.resource\.data\.referredBranchId/);
-  assert.match(referralRules, /dataBranch\(get\([\s\S]*referrerId[\s\S]*\.data\) == request\.resource\.data\.referrerBranchId/);
+  assert.match(referralRoute, /referrerBranchId: referrerBranch/);
+  assert.match(referralRoute, /referredBranchId: referredBranch/);
+  assert.match(referralRoute, /referrerId, referrerName/);
+  assert.match(referralRoute, /referredId: customerId/);
 });
 
 test('transfer approval is restricted to owner or destination branch manager', () => {
