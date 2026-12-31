@@ -100,7 +100,7 @@ test('branch-filtered operational queries have composite indexes', () => {
 
 test('cross-branch customer data is branch-read-scoped and referral awards are server-only', () => {
   assert.match(customerRules, /myBranch\(\) == 'elobeid' \|\| canAccessBranch\(dataBranch\(resource\.data\)\)/);
-  assert.match(customerRules, /allow create, update, delete: if false/);
+  assert.match(referralRules, /allow create, update, delete: if false/);
   assert.match(referralRoute, /accounts:lookup/);
   assert.match(referralRoute, /queryAdminDocuments\('customers', 'referralCode', 'EQUAL'/);
   assert.match(referralRoute, /transactDocuments/);
