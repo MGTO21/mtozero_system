@@ -27,6 +27,7 @@ const ISSUE_LABEL: Record<string, string> = {
   target_quantity_lot_mismatch: 'كمية المقاس المستهدف لا تساوي مجموع دفعاته',
   invalid_target_sizes: 'قائمة المقاسات المستهدفة ليست في صيغة صحيحة',
   migration_marker_missing_or_unknown: 'علامة الترحيل غير معروفة',
+  target_migration_marker_missing_or_unknown: 'مستند المخزون موجود لكن علامة الترحيل غير مطابقة',
   migrated_target_missing: 'المنتج معلّم كمرحّل لكن مستند مخزون الأبيض غير موجود',
   migrated_target_identity_mismatch: 'هوية مخزون المنتج المرحّل غير مطابقة',
   reservation_mismatch: 'الحجوزات الإلكترونية بين المصدر والهدف مختلفة',
