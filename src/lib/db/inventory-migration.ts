@@ -323,9 +323,11 @@ export async function previewElobeidInventoryMigration(
     const targetId = branchInventoryId('elobeid', snapshot.id);
     const target = targets.get(targetId);
     const moved = isStockMoved(raw);
-    const targetIssues = target && !moved ? compareExisting(snapshot.id, sizes, target) : [];
-    const issues = moved ? [] : [...sourceIssues, ...targetIssues];
-    const status = moved ? 'already_migrated' : issues.length > 0 ? 'conflict' : 'ready';
+    const targetIssues = moved
+      ? movedTargetIssues(snapshot.id, target)
+      : target ? compareExisting(snapshot.id, sizes, raw, target) : [];
+    const issues = moved ? targetIssues : [...sourceIssues, ...targetIssues];
+    const status = issues.length > 0 ? 'conflict' : moved ? 'already_migrated' : 'ready';
     return {
       productId: snapshot.id,
       productName: String(raw.name ?? snapshot.id),
@@ -382,8 +384,13 @@ export async function migrateElobeidProduct(
     const target = await tx.get(targetRef);
     const existing = target.exists() ? target.data() : null;
     let sizes = normalizeStoredSizes(raw);
-    const differs = !!existing && compareExisting(productId, sizes, existing).length > 0;
+    const differs = !!existing && compareExisting(productId, sizes, raw, existing).length > 0;
     if (differs && !resolution) return 'conflict';
+    // Never discard or merge a live target reservation against an unrelated
+    // legacy hold. The owner must let those orders finish/expire, then retry.
+    if (existing && hasActiveReservations(existing) && !sameReservations(raw, existing)) {
+      throw new AppError('يوجد حجز إلكتروني نشط على المخزون المستهدف. أكمل الطلب أو ألغِه ثم أعد الفحص قبل الترحيل.');
+    }
 
     const reserved: Record<string, number> = { ...((raw.reservedBySize as Record<string, number> | undefined) ?? {}) };
     if (differs && resolution === 'add') {
