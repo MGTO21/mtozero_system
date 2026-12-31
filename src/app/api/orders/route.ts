@@ -27,6 +27,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 // Public checkout throttling: one hashed client-IP bucket, with no raw IP stored.
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ORDERS_PER_WINDOW = 10;
+const RATE_LIMIT_MESSAGE = 'وصلنا عدد طلبات كبير من نفس الاتصال — انتظر شوية وجرّب تاني.';
 
 export async function POST(req: Request) {
   // Public guest checkout has no authenticated session. Bound the request before
@@ -95,7 +96,7 @@ export async function POST(req: Request) {
         ? Math.max(0, Math.floor(Number(previousLimit?.count ?? 0)))
         : 0;
       if (previousCount >= MAX_ORDERS_PER_WINDOW) {
-        throw new OrderProblem('وصلنا عدد طلبات كبير من نفس الاتصال — انتظر شوية وجرّب تاني.');
+        throw new OrderProblem(RATE_LIMIT_MESSAGE);
       }
 
       const priced = lines.map((line) => {
@@ -142,7 +143,7 @@ export async function POST(req: Request) {
     if ('existing' in saved) return json({ id: orderId, ...saved.existing, createdAtMs: Date.now() }, 200);
     return json({ id: orderId, ...saved.order, createdAtMs: Date.now() }, 201);
   } catch (err) {
-    if (err instanceof OrderProblem) return json({ error: err.message }, 422);
+    if (err instanceof OrderProblem) return json({ error: err.message }, err.message === RATE_LIMIT_MESSAGE ? 429 : 422);
     console.error('orders: failed to place', orderId, err);
     return json({ error: 'حصلت مشكلة في السيرفر وما اتحفظ الطلب.' }, 502);
   }
