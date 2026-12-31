@@ -80,22 +80,78 @@ function countSizes(sizes: SizeStock[]) {
   };
 }
 
+function reservationMap(raw: Record<string, unknown>): Record<string, number> {
+  const value = raw.reservedBySize;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .map(([size, qty]) => [size, typeof qty === 'number' && Number.isFinite(qty) ? qty : -1]));
+}
+
+function hasActiveReservations(raw: Record<string, unknown>): boolean {
+  return Object.values(reservationMap(raw)).some((qty) => qty > 0);
+}
+
+function sameReservations(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  const a = reservationMap(left), b = reservationMap(right);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) => (a[key] ?? 0) === (b[key] ?? 0));
+}
+
+/** Validate a target independently of the frozen legacy snapshot. */
+function movedTargetIssues(productId: string, target: Record<string, unknown> | undefined): string[] {
+  if (!target) return ['migrated_target_missing'];
+  const issues: string[] = [];
+  if (target.branchId !== 'elobeid' || target.productId !== productId) issues.push('migrated_target_identity_mismatch');
+  if (!Array.isArray(target.sizes)) return [...issues, 'invalid_target_sizes'];
+  const bySize = new Map<string, number>();
+  for (const row of target.sizes) {
+    if (!row || typeof row !== 'object') { issues.push('invalid_target_size_row'); continue; }
+    const value = row as Record<string, unknown>;
+    const size = value.size;
+    if (typeof size !== 'string' || !size || bySize.has(size)) { issues.push('invalid_target_size_row'); continue; }
+    if (typeof value.qty !== 'number' || !Number.isSafeInteger(value.qty) || value.qty < 0) {
+      issues.push(`invalid_target_quantity:${size}`);
+      continue;
+    }
+    if (!Array.isArray(value.lots)) { issues.push(`invalid_target_lots:${size}`); continue; }
+    let lotTotal = 0;
+    for (let index = 0; index < value.lots.length; index++) {
+      const lot = value.lots[index];
+      if (!lot || typeof lot !== 'object') { issues.push(`invalid_target_lot:${size}:${index}`); continue; }
+      const item = lot as Record<string, unknown>;
+      const valid = typeof item.qty === 'number' && Number.isSafeInteger(item.qty) && item.qty > 0
+        && typeof item.costPrice === 'number' && Number.isFinite(item.costPrice) && item.costPrice >= 0
+        && typeof item.receivedAt === 'number' && Number.isFinite(item.receivedAt) && item.receivedAt >= 0
+        && (item.shipmentId === null || typeof item.shipmentId === 'string');
+      if (!valid) issues.push(`invalid_target_lot:${size}:${index}`);
+      else lotTotal += item.qty as number;
+    }
+    if (lotTotal !== value.qty) issues.push(`target_quantity_lot_mismatch:${size}`);
+    bySize.set(size, value.qty);
+  }
+  const reserved = reservationMap(target);
+  for (const [size, qty] of Object.entries(reserved)) {
+    if (!Number.isSafeInteger(qty) || qty < 0) issues.push('invalid_target_reservations');
+    else if (qty > (bySize.get(size) ?? 0)) issues.push('target_reservations_exceed_stock');
+  }
+  if (target.appliedOps !== undefined && (!Array.isArray(target.appliedOps)
+    || target.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
+    issues.push('invalid_target_applied_ops');
+  }
+  return issues;
+}
+
 /** Compare normalized legacy stock to an existing target without changing either. */
 function compareExisting(
   productId: string,
   expected: SizeStock[],
+  legacy: Record<string, unknown>,
   existing: Record<string, unknown>,
 ): string[] {
-  const issues: string[] = [];
+  const issues = movedTargetIssues(productId, existing);
   if (existing.branchId !== 'elobeid') issues.push('target_branch_mismatch');
   if (existing.productId !== productId) issues.push('target_product_id_mismatch');
-  if (existing.appliedOps !== undefined && (!Array.isArray(existing.appliedOps)
-    || existing.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
-    issues.push('invalid_target_applied_ops');
-  }
-
-  const rawSizes = Array.isArray(existing.sizes) ? existing.sizes : [];
-  if (!Array.isArray(existing.sizes)) issues.push('invalid_target_sizes');
+  if (!sameReservations(legacy, existing)) issues.push('reservation_mismatch');
   const actualBySize = new Map<string, Record<string, unknown>>();
   for (const row of rawSizes) {
     if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
@@ -282,7 +338,8 @@ export async function previewElobeidInventoryMigration(
       status,
       issues,
       // The owner may choose only when the legacy data itself is sound.
-      resolvable: status === 'conflict' && sourceIssues.length === 0,
+      resolvable: status === 'conflict' && !moved && sourceIssues.length === 0
+        && !(target && hasActiveReservations(target) && !sameReservations(raw, target)),
     };
   });
 
