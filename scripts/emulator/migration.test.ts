@@ -124,6 +124,37 @@ test('a different existing inventory document is never overwritten without a cho
   assert.equal((await read('products/shoe'))?.stockReplaced.resolution, 'add');
 });
 
+test('migration refuses to overwrite a target with a different live reservation', async () => {
+  await seed({
+    'inventory/elobeid__shoe': {
+      branchId: 'elobeid',
+      productId: 'shoe',
+      sizes: [row('42', lot(3, 30, 1))],
+      reservedBySize: { '42': 1 },
+      appliedOps: [],
+    },
+  });
+  const preview = await app.previewElobeidInventoryMigration(owner);
+  const item = preview.products.find((entry: { productId: string }) => entry.productId === 'shoe');
+  assert.equal(item?.status, 'conflict');
+  assert.equal(item?.resolvable, false);
+  assert.equal(await move(), 'conflict');
+  await assert.rejects(app.migrateElobeidProduct(owner, 'shoe', 'add'));
+  assert.deepEqual((await elobeid())?.reservedBySize, { '42': 1 });
+  assert.equal((await read('products/shoe'))?.stockMoved, undefined);
+});
+
+test('a migrated marker without its inventory document is reported as a conflict', async () => {
+  await seed({
+    'products/shoe': product([row('42', lot(3, 30, 1))], { stockMoved: true }),
+  });
+  const preview = await app.previewElobeidInventoryMigration(owner);
+  const item = preview.products.find((entry: { productId: string }) => entry.productId === 'shoe');
+  assert.equal(item?.status, 'conflict');
+  assert.ok(item?.issues.includes('migrated_target_missing'));
+  assert.equal(item?.resolvable, false);
+});
+
 test('two devices migrating at once move the stock once', async () => {
   const results = await Promise.all([move(), move()]);
   assert.deepEqual(results.sort(), ['already', 'moved']);
