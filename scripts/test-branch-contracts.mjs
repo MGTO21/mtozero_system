@@ -9,6 +9,7 @@ const sales = read('../src/lib/db/sales.ts');
 const transfers = read('../src/lib/db/stock-transfers.ts');
 const branchInventory = read('../src/lib/db/branch-inventory.ts');
 const products = read('../src/lib/db/products.ts');
+const productForm = read('../src/components/inventory/ProductForm.tsx');
 const outbox = read('../src/lib/offline/operations.ts');
 const expenses = read('../src/lib/db/expenses.ts');
 const shipments = read('../src/lib/db/shipments.ts');
@@ -127,6 +128,13 @@ test('new branch product creation stores opening stock only in the creator branc
   assert.match(create, /batch\.set\(ref, \{ \.\.\.payload, sizes: \[\], gallery \}\)/);
   assert.match(create, /COL\.inventory, `\$\{branchId\}__\$\{ref\.id\}`/);
   assert.match(create, /branchId, productId: ref\.id, sizes: payload\.sizes/);
+});
+
+test('product screens and edits use the employee branch inventory', () => {
+  assert.match(products, /const scopedBranch = !!profile && !isOwner \? branchId : null/);
+  assert.match(products, /where\('branchId', '==', stockBranch\)/);
+  assert.match(productForm, /adjustBranchInventory\(actor\.branchId!, product\.id, newDocId\('inventory'\)/);
+  assert.match(productForm, /never send their size edits through the legacy products outbox/);
 });
 
 test('branch inventory operations use deterministic durable receipts', () => {
