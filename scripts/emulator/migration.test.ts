@@ -29,6 +29,7 @@ async function load() {
     ...(await import('../../src/lib/db/sales')),
     ...(await import('../../src/lib/db/stock-transfers')),
     ...(await import('../../src/lib/db/stocktake')),
+    ...(await import('../../src/lib/db/shipments')),
     ...(await import('../../src/lib/db/products')),
     order: (await import('../../src/app/api/orders/route')).POST,
   };
@@ -142,6 +143,30 @@ test('migration refuses to overwrite a target with a different live reservation'
   await assert.rejects(app.migrateElobeidProduct(owner, 'shoe', 'add'));
   assert.deepEqual((await elobeid())?.reservedBySize, { '42': 1 });
   assert.equal((await read('products/shoe'))?.stockMoved, undefined);
+});
+
+test('shipment receiving and stock count continue against migrated El Obeid inventory', async () => {
+  await move();
+  const receiveOp = {
+    kind: 'receive' as const,
+    shipmentId: 'shipment-1',
+    shipmentName: 'شحنة اختبار',
+    shipmentCode: 'SH-TEST-1',
+    receivedAt: 10,
+    lines: [{ productId: 'shoe', productName: 'جزمة', size: '42', qty: 2, costPrice: 25 }],
+  };
+  await app.applyReceive('receive-1', receiveOp, seller());
+  await app.applyReceive('receive-1', receiveOp, seller());
+  assert.equal(units(await elobeid(), '42'), 5);
+
+  const countOp = {
+    kind: 'count' as const,
+    note: 'جرد اختبار',
+    lines: [{ productId: 'shoe', productName: 'جزمة', size: '42', systemQty: 5, countedQty: 4, costPrice: 25 }],
+  };
+  await app.applyCount('count-1', countOp, seller(), Date.now());
+  await app.applyCount('count-1', countOp, seller(), Date.now());
+  assert.equal(units(await elobeid(), '42'), 4);
 });
 
 test('a migrated marker without its inventory document is reported as a conflict', async () => {
