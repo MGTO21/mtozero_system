@@ -7,7 +7,6 @@ import {
   orderBy,
   or,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -15,7 +14,7 @@ import {
   writeBatch,
   type Timestamp,
 } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { whatsappNumber } from '@/lib/format';
@@ -152,23 +151,31 @@ export async function findCustomerByPhone(
   return bestMatch;
 }
 
+async function referralRequest<T>(body: Record<string, unknown>): Promise<T> {
+  const user = auth().currentUser;
+  if (!user) throw new AppError('سجّل الدخول أولاً لإكمال الإحالة.');
+  const token = await user.getIdToken();
+  const response = await fetch('/api/referrals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const payload = await response.json() as { error?: string } & T;
+  if (!response.ok) throw new AppError(payload.error || 'تعذّر التحقق من كود الإحالة.');
+  return payload;
+}
+
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
   const trimmed = code.trim().toUpperCase();
   if (!trimmed) return null;
-  const snap = await getDocs(
-    query(collection(db(), COL.customers), where('referralCode', '==', trimmed)),
-  );
-  if (snap.docs.length > 1) {
-    throw new AppError('كود الإحالة مكرر في أكثر من سجل. لا يمكن اعتماد الإحالة حتى تتم مراجعة الكود.');
-  }
-  const first = snap.docs[0];
-  return first ? mapCustomer(first.id, first.data()) : null;
+  const result = await referralRequest<{ customer: (Record<string, unknown> & { id: string }) | null }>({
+    action: 'lookup',
+    code: trimmed,
+  });
+  return result.customer ? mapCustomer(result.customer.id, result.customer) : null;
 }
 
-/**
- * Finds or creates the customer record for a sale. Called before recordSale so the
- * sale can deduct referral credit atomically against a document that exists.
- */
 export async function ensureCustomer(
   input: { name: string; phone: string; referredByCode?: string },
   actor: { uid: string; name: string; branchId: Customer['branchId'] },
@@ -250,62 +257,39 @@ export async function awardReferralIfDue(
   reward: number,
   actor: { uid: string; name: string },
 ): Promise<void> {
-  if (reward <= 0) return;
-
-  // Keyed by the sale, so granting twice for the same purchase is impossible —
-  // the offline queue may run this again after a dropped acknowledgement.
-  const referralRef = doc(db(), COL.referrals, saleId);
-
-  const result = await runTransaction(db(), async (tx) => {
-    const already = await tx.get(referralRef);
-    if (already.exists()) return null;
-
-    const customerRef = doc(db(), COL.customers, customerId);
-    const snap = await tx.get(customerRef);
-    if (!snap.exists()) return null;
-
-    const customer = mapCustomer(snap.id, snap.data());
-    if (!customer.referredBy) return null;
-    // The reward is for bringing someone in, so it is paid once — on their first order.
-    if (customer.totalOrders > 1) return null;
-
-    const referrerRef = doc(db(), COL.customers, customer.referredBy);
-    const referrerSnap = await tx.get(referrerRef);
-    if (!referrerSnap.exists()) return null;
-    const referrer = mapCustomer(referrerSnap.id, referrerSnap.data());
-
-    const next = {
-      creditBalance: referrer.creditBalance + reward,
-      creditEarned: referrer.creditEarned + reward,
-      referralCount: referrer.referralCount + 1,
-      // Rules use this marker to require a matching new referral document in
-      // the same transaction before accepting a cross-branch wallet mutation.
-      lastReferralSaleId: saleId,
+  // The server reads the configured reward and validates the sale, customer,
+  // branch ownership and idempotency inside a privileged Firestore transaction.
+  void reward;
+  const result = await referralRequest<{
+    awarded: boolean;
+    details: null | {
+      referrerName: string;
+      referredName: string;
+      reward: number;
+      card: {
+        phone: string;
+        branchId: string;
+        name: string;
+        referralCode: string;
+        creditBalance: number;
+        creditEarned: number;
+        referralCount: number;
+      };
     };
-    tx.update(referrerRef, next);
+  }>({ action: 'award', customerId, saleId });
 
-    tx.set(referralRef, {
-      referrerId: referrer.id,
-      referrerName: referrer.name,
-      referrerBranchId: referrer.branchId,
-      referredId: customer.id,
-      referredName: customer.name,
-      referredBranchId: customer.branchId,
-      saleId,
-      reward,
-      createdAt: serverTimestamp(),
-    });
-
-    return { referrer: referrer.name, referred: customer.name, card: { phone: referrer.phone, branchId: referrer.branchId, fields: { ...referrer, ...next } } };
-  });
-
-  if (result) {
-    // The referrer sees the reward on their card — best-effort, outside the transaction.
-    publishCard(result.card.phone, result.card.fields, result.card.branchId);
-    await logActivity(
-      actor,
-      'awarded_referral',
-      `منح ${result.referrer} رصيد ${reward} ج لإحالته ${result.referred}`,
-    );
-  }
+  if (!result.awarded || !result.details) return;
+  const { card, referrerName, referredName, reward: granted } = result.details;
+  publishCard(card.phone, {
+    name: card.name,
+    referralCode: card.referralCode,
+    creditBalance: card.creditBalance,
+    creditEarned: card.creditEarned,
+    referralCount: card.referralCount,
+  }, card.branchId as Customer['branchId']);
+  await logActivity(
+    actor,
+    'awarded_referral',
+    `منح ${referrerName} رصيد ${granted} ج لإحالته ${referredName}`,
+  );
 }
