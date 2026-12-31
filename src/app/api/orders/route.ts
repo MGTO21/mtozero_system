@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { invoiceNumber } from '@/lib/db/sale-math';
 import { elobeidStock, elobeidStockPath, isStockMoved } from '@/lib/db/stock-source';
 import { adminConfigured, transactDocuments, type TransactionWrite } from '@/lib/social/admin';
@@ -22,6 +23,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+// Public checkout throttling: one hashed client-IP bucket, with no raw IP stored.
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const MAX_ORDERS_PER_WINDOW = 10;
 
 export async function POST(req: Request) {
   // Public guest checkout has no authenticated session. Bound the request before
@@ -51,6 +56,10 @@ export async function POST(req: Request) {
     return json({ error: 'عدد الأصناف في الطلب غير صحيح.' }, 400);
   }
   const fulfilment = body.fulfilment;
+  const forwardedFor = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const clientIp = forwardedFor || req.headers.get('x-real-ip')?.trim() || 'unknown';
+  const rateKey = createHash('sha256').update(clientIp).digest('hex');
+  const rateLimitPath = `websiteOrderRateLimits/${rateKey}`;
 
   try {
     const [config, catalog] = await Promise.all([fetchStoreConfig(), fetchCatalog(true)]);
@@ -75,9 +84,20 @@ export async function POST(req: Request) {
     const orderPath = `orders/${orderId}`, reservationPath = `websiteReservations/${orderId}`;
     const customer = cleanCustomer(body.customer ?? {}, fulfilment);
     const expiresAtMs = Date.now() + 30 * 60 * 1000;
-    const saved = await transactDocuments<{ existing?: Record<string, unknown>; order?: Record<string, unknown> }>([orderPath, reservationPath, ...inventoryPaths, ...productPaths], (docs) => {
+    const saved = await transactDocuments<{ existing?: Record<string, unknown>; order?: Record<string, unknown> }>([orderPath, reservationPath, rateLimitPath, ...inventoryPaths, ...productPaths], (docs) => {
       const existing = docs.get(orderPath)?.data;
       if (existing) return { result: { existing }, writes: [] };
+
+      const now = Date.now();
+      const windowStartMs = Math.floor(now / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
+      const previousLimit = docs.get(rateLimitPath)?.data;
+      const previousCount = Number(previousLimit?.windowStartMs) === windowStartMs
+        ? Math.max(0, Math.floor(Number(previousLimit?.count ?? 0)))
+        : 0;
+      if (previousCount >= MAX_ORDERS_PER_WINDOW) {
+        throw new OrderProblem('وصلنا عدد طلبات كبير من نفس الاتصال — انتظر شوية وجرّب تاني.');
+      }
+
       const priced = lines.map((line) => {
         const product = catalogById.get(line.productId);
         const commercial = docs.get(`branchProducts/${branchId}__${line.productId}`)?.data;
@@ -102,14 +122,18 @@ export async function POST(req: Request) {
       const order = { branchId, number: invoiceNumber(orderId), status: 'new', items: priced, subtotal, deliveryFee, total: subtotal + deliveryFee,
         promoCode: typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '', fulfilment, customer,
         reservationExpiresAtMs: expiresAtMs, reservationStatus: 'active' };
-      const writes: TransactionWrite[] = [...new Set(priced.map((line) => line.productId))].map((productId) => {
+      const writes: TransactionWrite[] = [{
+        path: rateLimitPath,
+        data: { windowStartMs, count: previousCount + 1, updatedAt: new Date() },
+        ...(previousLimit ? { updateMask: ['windowStartMs', 'count', 'updatedAt'] } : { createOnly: true }),
+      }, ...[...new Set(priced.map((line) => line.productId))].map((productId) => {
         const path = branchId !== 'elobeid' ? `inventory/${branchId}__${productId}`
           : isStockMoved(docs.get(`products/${productId}`)?.data) ? elobeidStockPath(productId) : `products/${productId}`;
         const current = docs.get(path)?.data ?? {};
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
         for (const line of priced.filter((x) => x.productId === productId)) reservedBySize[line.size] = Number(reservedBySize[line.size] ?? 0) + line.qty;
         return { path, data: { reservedBySize, updatedAt: new Date() }, updateMask: ['reservedBySize', 'updatedAt'] };
-      });
+      })];
       writes.push({ path: orderPath, data: { ...order, createdAt: new Date() }, createOnly: true });
       writes.push({ path: reservationPath, data: { orderId, branchId, status: 'active', expiresAtMs,
         lines: priced.map(({ productId, size, qty }) => ({ productId, size, qty })), createdAt: new Date() }, createOnly: true });
