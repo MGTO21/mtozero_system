@@ -20,6 +20,8 @@ import { hashString } from '@/lib/db/store';
 import { galleryImagePath } from '@/lib/store/paths';
 import { formatBytes, makeThumbnail } from '@/lib/image';
 import { submitStockAdjust } from '@/lib/offline/operations';
+import { adjustBranchInventory } from '@/lib/db/branch-inventory';
+import { newDocId } from '@/lib/offline/outbox';
 import { margin, money, percent } from '@/lib/format';
 import { MAX_GALLERY, type Product, type SizeInput, type SizeKind } from '@/lib/types';
 import { useCategories } from '@/lib/db/categories';
@@ -195,8 +197,23 @@ export function ProductForm({ open, onClose, product }: Props) {
         warning = (await updateProduct(product.id, input, image, imageRemoved, actor)).warning;
         // Quantities travel separately, as differences applied against the
         // server's live stock — see updateProduct for why.
-        const adjusted = await submitStockAdjust(product, form.sizes, form.costPrice, actor);
-        queuedStock = adjusted?.queued ?? false;
+        if ((actor.branchId ?? 'elobeid') === 'elobeid') {
+          const adjusted = await submitStockAdjust(product, form.sizes, form.costPrice, actor);
+          queuedStock = adjusted?.queued ?? false;
+        } else {
+          // New branches own their quantities in inventory/{branchId}__{productId};
+          // never send their size edits through the legacy products outbox.
+          const before = new Map(product.sizes.map((row) => [row.size, row.qty]));
+          const desired = new Map(form.sizes.filter((row) => row.size.trim()).map((row) => [row.size.trim(), row.qty]));
+          const allSizes = new Set([...before.keys(), ...desired.keys()]);
+          const moves = [...allSizes].flatMap((size) => {
+            const delta = (desired.get(size) ?? 0) - (before.get(size) ?? 0);
+            return delta === 0 ? [] : [{ size, delta, costPrice: form.costPrice, remove: desired.get(size) === 0 }];
+          });
+          if (moves.length) {
+            await adjustBranchInventory(actor.branchId!, product.id, newDocId('inventory'), actor.uid, moves);
+          }
+        }
       } else {
         warning = (await createProduct(input, image, actor)).warning;
       }
