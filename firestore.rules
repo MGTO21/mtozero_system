@@ -457,7 +457,7 @@ service cloud.firestore {
       // referral record in the same transaction (validated below with getAfter).
       // Employees can read only their own branch's customer records. El Obeid
       // remains temporarily broad until its legacy records are safely backfilled.
-      allow read: if isOwner() || (member() && (myBranch() == 'elobeid' || canAccessBranch(dataBranch(resource.data))));
+      allow read: if (resource == null && member()) || isOwner() || (member() && (myBranch() == 'elobeid' || canAccessBranch(dataBranch(resource.data))));
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
