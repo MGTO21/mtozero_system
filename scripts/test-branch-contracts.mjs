@@ -107,6 +107,7 @@ test('cross-branch customer data is branch-read-scoped and referral awards are s
   assert.match(referralRoute, /lastReferralSaleId/);
   assert.match(customers, /action: 'lookup'/);
   assert.match(customers, /action: 'award'/);
+  assert.match(sales, /awardReferralIfDue\(input\.customerId, saleRef\.id, actor\)/);
 });
 
 test('shipment and stock-count history hooks are branch-filtered for new branches', () => {
