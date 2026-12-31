@@ -355,6 +355,12 @@ export async function previewElobeidInventoryMigration(
       issues,
       // The owner may choose only when the legacy data itself is sound.
       resolvable: status === 'conflict' && !moved && sourceIssues.length === 0
+        && targetIssues.every((issue) => issue === 'target_migration_marker_missing_or_unknown'
+          || issue.startsWith('quantity_mismatch:')
+          || issue.startsWith('lot_count_mismatch:')
+          || issue.startsWith('lot_mismatch:')
+          || issue.startsWith('missing_target_size:')
+          || issue.startsWith('unexpected_target_size:'))
         && !(target && hasActiveReservations(target) && !sameReservations(raw, target)),
     };
   });
@@ -397,6 +403,12 @@ export async function migrateElobeidProduct(
     if (legacyIssues(raw).length > 0) throw new AppError('بيانات مقاسات المنتج غير سليمة — صحّحها بالجرد أولاً.');
     const target = await tx.get(targetRef);
     const existing = target.exists() ? target.data() : null;
+    if (existing) {
+      const integrityIssues = movedTargetIssues(productId, existing);
+      if (integrityIssues.length > 0) {
+        throw new AppError('مستند المخزون المستهدف غير سليم؛ أصلح التعارض قبل الترحيل ولا تستخدم الدمج التلقائي.');
+      }
+    }
     let sizes = normalizeStoredSizes(raw);
     const differs = !!existing && compareExisting(productId, sizes, raw, existing).length > 0;
     if (differs && !resolution) return 'conflict';
