@@ -11,7 +11,7 @@
     "firebase:setup": "node scripts/setup-firebase.mjs",
     "firebase:check": "node scripts/check-firebase.mjs",
     "test": "node --test scripts/test-social.mjs scripts/test-branch-contracts.mjs",
-    "test:emulator": "tsx --test --test-concurrency=1 scripts/emulator/flows.test.ts"
+    "test:emulator": "tsx --test --test-concurrency=1 scripts/emulator/*.test.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.65",

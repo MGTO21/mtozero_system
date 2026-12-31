@@ -174,6 +174,7 @@ export function useCatalogPublisher(enabled: boolean, actor?: { uid: string; nam
       const repeats: string[] = [];
 
       for (const product of products.data) {
+        if (product.stockUnknown) continue;
         const next = toCatalog(product);
         const current = published.get(product.id);
         // Never-listed products that still cannot be listed need no document.

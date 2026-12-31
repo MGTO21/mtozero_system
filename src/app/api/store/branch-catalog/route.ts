@@ -1,3 +1,4 @@
+import { elobeidStock, isStockMoved } from '@/lib/db/stock-source';
 import { adminConfigured, queryAdminDocuments, readDocument } from '@/lib/social/admin';
 import { fetchCatalog } from '@/lib/store/server';
 
@@ -10,7 +11,13 @@ export async function GET(req: Request) {
   if (!adminConfigured()) return Response.json({ error: 'الكتالوج غير متاح حالياً.' }, { status: 503 });
   try {
     const catalog = await fetchCatalog(true);
-    const [products, inventories] = await Promise.all([queryAdminDocuments('branchProducts', 'branchId', 'EQUAL', branchId, 500), branchId === 'elobeid' ? Promise.all(catalog.map(async (item) => ({ id: item.id, data: await readDocument('products', item.id) ?? {} }))) : queryAdminDocuments('inventory', 'branchId', 'EQUAL', branchId, 500)]);
+    const [products, inventories] = await Promise.all([queryAdminDocuments('branchProducts', 'branchId', 'EQUAL', branchId, 500), branchId === 'elobeid' ? Promise.all(catalog.map(async (item) => {
+      const central = await readDocument('products', item.id);
+      const stock = elobeidStock(central, isStockMoved(central) ? await readDocument('inventory', `elobeid__${item.id}`) : null);
+      // The El Obeid price stays on the product even after its stock moves.
+      const data: Record<string, unknown> = stock ? { ...stock, sellPrice: central?.sellPrice } : {};
+      return { id: item.id, data };
+    })) : queryAdminDocuments('inventory', 'branchId', 'EQUAL', branchId, 500)]);
     const productMap = new Map(products.map((row) => [row.data.productId, row.data]));
     const inventoryMap = new Map(inventories.map((row) => [branchId === 'elobeid' ? row.id : row.data.productId, row.data]));
     const items = catalog.flatMap((item) => {

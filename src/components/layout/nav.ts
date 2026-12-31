@@ -69,9 +69,9 @@ export const NAV: NavItem[] = [
 
   { href: '/sync', label: 'عمليات بدون شبكة', icon: IconQueue, section: 'admin', hidden: true },
   { href: '/migrate', label: 'نقل المتجر', icon: IconStore, section: 'admin', ownerOnly: true, hidden: true },
-  { href: '/inventory-migration', label: 'معاينة ترحيل المخزون', icon: IconBoxes, section: 'admin', ownerOnly: true, hidden: true },
+  { href: '/inventory-migration', label: 'ترحيل مخزون الأبيض', icon: IconBoxes, section: 'admin', ownerOnly: true },
   { href: '/branch-data-migration', label: 'فحص بيانات الفروع', icon: IconClipboard, section: 'admin', ownerOnly: true, hidden: true },
-  { href: '/branch-pricing', label: 'أسعار الفروع', icon: IconStore, section: 'admin', ownerOnly: true, hidden: true },
+  { href: '/branch-pricing', label: 'أسعار الفروع', icon: IconStore, section: 'admin', ownerOnly: true },
   { href: '/branch-inventory', label: 'مخزون الفروع', icon: IconBoxes, section: 'stock', ownerOnly: true },
 ];
 

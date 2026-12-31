@@ -1,9 +1,11 @@
 'use client';
 
-import { collection, doc, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, doc, query, runTransaction, serverTimestamp, setDoc, where, type Transaction,
+} from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, BranchInventory, BranchProduct, SizeStock, StockLot } from '@/lib/types';
+import { isStockMoved } from './stock-source';
 import { AppError, COL } from './collections';
 import { applyManualQty, markApplied, normalizeStoredSizes, reconcileSize, wasApplied } from './products';
 
@@ -95,6 +97,12 @@ export function useBranchInventory(branchId: BranchId | null) {
 }
 
 
+/** Until a product is migrated, its El Obeid inventory document must not move. */
+export async function requireMoved(tx: Transaction, productId: string): Promise<void> {
+  const product = await tx.get(doc(db(), COL.products, productId));
+  if (!isStockMoved(product.data())) throw new AppError('رحّل مخزون الأبيض لهذا المنتج أولاً.');
+}
+
 /**
  * Branch-scoped atomic stock mutation. The inventory document and its permanent
  * receipt are committed together, so retries cannot apply a movement twice.
@@ -119,6 +127,7 @@ export async function applyBranchInventoryOperation(
     const receiptRef = doc(db(), COL.stockOperationReceipts, receiptId);
     const [receipt, inventory] = await Promise.all([tx.get(receiptRef), tx.get(inventoryRef)]);
     if (receipt.exists()) return false;
+    if (branchId === 'elobeid') await requireMoved(tx, productId);
     const current = inventory.exists() ? inventory.data() : {};
     if (inventory.exists() && wasApplied(current, opId)) {
       tx.set(receiptRef, {

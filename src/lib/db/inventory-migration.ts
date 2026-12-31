@@ -1,17 +1,17 @@
 /**
- * Read-only preflight for the legacy products -> El Obeid inventory migration.
- *
- * This module intentionally does not write Firestore. The live stock writers
- * still target products/{productId}; a migration writer must not be enabled
- * until every stock mutation path is cut over together.
+ * Moves El Obeid stock from products/{id} to inventory/elobeid__{id}, one
+ * product per transaction. The product keeps its old `sizes` untouched as a
+ * snapshot and gets `stockMoved: true`, which every writer and reader obeys
+ * (db/stock-source). Re-running is safe: moved products are skipped.
  */
 'use client';
 
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, doc, getDocs, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { SizeStock } from '@/lib/types';
+import type { SizeStock, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
-import { normalizeStoredSizes } from './products';
+import { normalizeStoredSizes, reconcileSize } from './products';
+import { isStockMoved } from './stock-source';
 import { branchInventoryId } from './branch-inventory';
 
 export interface InventoryMigrationProductPreview {
@@ -27,6 +27,7 @@ export interface InventoryMigrationProductPreview {
   targetProductId: string | null;
   status: 'ready' | 'already_migrated' | 'conflict';
   issues: string[];
+  resolvable: boolean;
 }
 
 export interface InventoryMigrationPreview {
@@ -88,12 +89,6 @@ function compareExisting(
   const issues: string[] = [];
   if (existing.branchId !== 'elobeid') issues.push('target_branch_mismatch');
   if (existing.productId !== productId) issues.push('target_product_id_mismatch');
-  // An identical-looking document is not proof that this migration created it.
-  // Require a durable marker before classifying it as safely migrated.
-  if (existing.migrationVersion !== 1 || existing.migrationSource !== 'legacy-products-v1') {
-    issues.push('migration_marker_missing_or_unknown');
-  }
-
   if (existing.appliedOps !== undefined && (!Array.isArray(existing.appliedOps)
     || existing.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
     issues.push('invalid_target_applied_ops');
@@ -173,6 +168,75 @@ function compareExisting(
   return issues;
 }
 
+/** Problems in the legacy product itself; such a product is never moved automatically. */
+function legacyIssues(raw: Record<string, unknown>): string[] {
+  const rawSizes = Array.isArray(raw.sizes) ? raw.sizes : [];
+  const sourceIssues: string[] = [];
+  if (raw.sizes !== undefined && !Array.isArray(raw.sizes)) {
+    sourceIssues.push('invalid_legacy_sizes');
+  }
+
+  if (raw.appliedOps !== undefined && (!Array.isArray(raw.appliedOps)
+    || raw.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
+    sourceIssues.push('invalid_legacy_applied_ops');
+  }
+  const seenSizes = new Set<string>();
+  for (const row of rawSizes) {
+    if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
+      sourceIssues.push('invalid_legacy_size_row');
+      continue;
+    }
+    const sourceRow = row as Record<string, unknown>;
+    const size = sourceRow.size as string;
+    if (seenSizes.has(size)) sourceIssues.push(`duplicate_legacy_size:${size}`);
+    seenSizes.add(size);
+    if (typeof sourceRow.qty !== 'number' || !Number.isFinite(sourceRow.qty) || sourceRow.qty < 0 || !Number.isInteger(sourceRow.qty)) {
+      sourceIssues.push(`invalid_legacy_quantity:${size}`);
+    }
+    if (sourceRow.lots !== undefined && !Array.isArray(sourceRow.lots)) {
+      sourceIssues.push(`invalid_legacy_lots:${size}`);
+    } else if (Array.isArray(sourceRow.lots)) {
+      const sourceLotQty = sourceRow.lots.reduce((sum, lot) => {
+        if (!lot || typeof lot !== 'object') return sum;
+        const qty = (lot as Record<string, unknown>).qty;
+        return typeof qty === 'number' && Number.isFinite(qty) ? sum + qty : sum;
+      }, 0);
+      // Empty legacy lot arrays are supported by normalizeStoredSizes:
+      // they mean "pre-lot stock" and are rebuilt as one fallback lot.
+      // Only compare totals when explicit lot history actually exists.
+      if (sourceRow.lots.length > 0 && typeof sourceRow.qty === 'number' && sourceLotQty !== sourceRow.qty) {
+        sourceIssues.push(`legacy_quantity_lot_mismatch:${size}`);
+      }
+      sourceRow.lots.forEach((lot, index) => {
+        if (!lot || typeof lot !== 'object') {
+          sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
+          return;
+        }
+        const value = lot as Record<string, unknown>;
+        // Match the target validator: Firestore lot fields are persisted as
+        // numbers, not numeric strings/null/booleans. Coercion here would let
+        // malformed legacy values pass preflight and then be normalized
+        // differently by downstream stock arithmetic.
+        const validQty = typeof value.qty === 'number'
+          && Number.isFinite(value.qty)
+          && value.qty > 0
+          && Number.isInteger(value.qty);
+        const validCost = typeof value.costPrice === 'number'
+          && Number.isFinite(value.costPrice)
+          && value.costPrice >= 0;
+        const validReceivedAt = typeof value.receivedAt === 'number'
+          && Number.isFinite(value.receivedAt)
+          && value.receivedAt >= 0;
+        const validShipment = value.shipmentId === null || typeof value.shipmentId === 'string';
+        if (!validQty || !validCost || !validReceivedAt || !validShipment) {
+          sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
+        }
+      });
+    }
+  }
+return sourceIssues;
+}
+
 /**
  * Runs a read-only inventory migration preflight. Owner-only is checked here
  * for clear UX; Firestore rules remain the actual security boundary.
@@ -199,74 +263,13 @@ export async function previewElobeidInventoryMigration(
     const raw = snapshot.data();
     const sizes = normalizeStoredSizes(raw);
     const counts = countSizes(sizes);
-    const rawSizes = Array.isArray(raw.sizes) ? raw.sizes : [];
-    const sourceIssues: string[] = [];
-    if (raw.sizes !== undefined && !Array.isArray(raw.sizes)) {
-      sourceIssues.push('invalid_legacy_sizes');
-    }
-
-    if (raw.appliedOps !== undefined && (!Array.isArray(raw.appliedOps)
-      || raw.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
-      sourceIssues.push('invalid_legacy_applied_ops');
-    }
-    const seenSizes = new Set<string>();
-    for (const row of rawSizes) {
-      if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
-        sourceIssues.push('invalid_legacy_size_row');
-        continue;
-      }
-      const sourceRow = row as Record<string, unknown>;
-      const size = sourceRow.size as string;
-      if (seenSizes.has(size)) sourceIssues.push(`duplicate_legacy_size:${size}`);
-      seenSizes.add(size);
-      if (typeof sourceRow.qty !== 'number' || !Number.isFinite(sourceRow.qty) || sourceRow.qty < 0 || !Number.isInteger(sourceRow.qty)) {
-        sourceIssues.push(`invalid_legacy_quantity:${size}`);
-      }
-      if (sourceRow.lots !== undefined && !Array.isArray(sourceRow.lots)) {
-        sourceIssues.push(`invalid_legacy_lots:${size}`);
-      } else if (Array.isArray(sourceRow.lots)) {
-        const sourceLotQty = sourceRow.lots.reduce((sum, lot) => {
-          if (!lot || typeof lot !== 'object') return sum;
-          const qty = (lot as Record<string, unknown>).qty;
-          return typeof qty === 'number' && Number.isFinite(qty) ? sum + qty : sum;
-        }, 0);
-        // Empty legacy lot arrays are supported by normalizeStoredSizes:
-        // they mean "pre-lot stock" and are rebuilt as one fallback lot.
-        // Only compare totals when explicit lot history actually exists.
-        if (sourceRow.lots.length > 0 && typeof sourceRow.qty === 'number' && sourceLotQty !== sourceRow.qty) {
-          sourceIssues.push(`legacy_quantity_lot_mismatch:${size}`);
-        }
-        sourceRow.lots.forEach((lot, index) => {
-          if (!lot || typeof lot !== 'object') {
-            sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
-            return;
-          }
-          const value = lot as Record<string, unknown>;
-          // Match the target validator: Firestore lot fields are persisted as
-          // numbers, not numeric strings/null/booleans. Coercion here would let
-          // malformed legacy values pass preflight and then be normalized
-          // differently by downstream stock arithmetic.
-          const validQty = typeof value.qty === 'number'
-            && Number.isFinite(value.qty)
-            && value.qty > 0
-            && Number.isInteger(value.qty);
-          const validCost = typeof value.costPrice === 'number'
-            && Number.isFinite(value.costPrice)
-            && value.costPrice >= 0;
-          const validReceivedAt = typeof value.receivedAt === 'number'
-            && Number.isFinite(value.receivedAt)
-            && value.receivedAt >= 0;
-          const validShipment = value.shipmentId === null || typeof value.shipmentId === 'string';
-          if (!validQty || !validCost || !validReceivedAt || !validShipment) {
-            sourceIssues.push(`invalid_legacy_lot:${size}:${index}`);
-          }
-        });
-      }
-    }
+    const sourceIssues = legacyIssues(raw);
     const targetId = branchInventoryId('elobeid', snapshot.id);
     const target = targets.get(targetId);
-    const issues = [...sourceIssues, ...(target ? compareExisting(snapshot.id, sizes, target) : [])];
-    const status = issues.length > 0 ? 'conflict' : target ? 'already_migrated' : 'ready';
+    const moved = isStockMoved(raw);
+    const targetIssues = target && !moved ? compareExisting(snapshot.id, sizes, target) : [];
+    const issues = moved ? [] : [...sourceIssues, ...targetIssues];
+    const status = moved ? 'already_migrated' : issues.length > 0 ? 'conflict' : 'ready';
     return {
       productId: snapshot.id,
       productName: String(raw.name ?? snapshot.id),
@@ -278,6 +281,8 @@ export async function previewElobeidInventoryMigration(
       targetProductId: target && typeof target.productId === 'string' ? target.productId : null,
       status,
       issues,
+      // The owner may choose only when the legacy data itself is sound.
+      resolvable: status === 'conflict' && sourceIssues.length === 0,
     };
   });
 
@@ -298,4 +303,56 @@ export async function previewElobeidInventoryMigration(
     products,
     generatedAt: Date.now(),
   };
+}
+
+/** How to settle a product whose El Obeid inventory document already differs. */
+export type MigrationResolution = 'use_products' | 'add';
+
+export async function migrateElobeidProduct(
+  actor: { uid: string; role: string },
+  productId: string,
+  resolution?: MigrationResolution,
+): Promise<'moved' | 'already' | 'conflict'> {
+  if (!actor.uid || actor.role !== 'owner') throw new AppError('ترحيل المخزون للمالك فقط.');
+  const productRef = doc(db(), COL.products, productId);
+  const targetRef = doc(db(), COL.inventory, branchInventoryId('elobeid', productId));
+  return runTransaction(db(), async (tx) => {
+    const product = await tx.get(productRef);
+    if (!product.exists()) throw new AppError('المنتج غير موجود.');
+    const raw = product.data();
+    if (isStockMoved(raw)) return 'already';
+    if (legacyIssues(raw).length > 0) throw new AppError('بيانات مقاسات المنتج غير سليمة — صحّحها بالجرد أولاً.');
+    const target = await tx.get(targetRef);
+    const existing = target.exists() ? target.data() : null;
+    let sizes = normalizeStoredSizes(raw);
+    const differs = !!existing && compareExisting(productId, sizes, existing).length > 0;
+    if (differs && !resolution) return 'conflict';
+
+    const reserved: Record<string, number> = { ...((raw.reservedBySize as Record<string, number> | undefined) ?? {}) };
+    if (differs && resolution === 'add') {
+      const merged = new Map(sizes.map((row) => [row.size, row.lots]));
+      for (const row of normalizeStoredSizes(existing!)) {
+        merged.set(row.size, [...(merged.get(row.size) ?? []), ...(row.lots as StockLot[])]);
+      }
+      sizes = [...merged].map(([size, lots]) => reconcileSize({ size, qty: 0, lots }));
+      for (const [size, qty] of Object.entries((existing!.reservedBySize as Record<string, number> | undefined) ?? {})) {
+        reserved[size] = Number(reserved[size] ?? 0) + Number(qty);
+      }
+    }
+    const ops = [...(Array.isArray(existing?.appliedOps) ? existing!.appliedOps : []), ...(Array.isArray(raw.appliedOps) ? raw.appliedOps : [])];
+    tx.set(targetRef, {
+      ...buildElobeidInventoryCandidate(productId, raw),
+      sizes,
+      reservedBySize: reserved,
+      appliedOps: [...new Set(ops)],
+      updatedAt: serverTimestamp(),
+    });
+    tx.update(productRef, {
+      stockMoved: true,
+      stockMovedAt: serverTimestamp(),
+      // What the owner's choice replaced is kept here: later stock writes rewrite the inventory document.
+      ...(differs ? { stockReplaced: { sizes: existing!.sizes ?? [], resolution } } : {}),
+    });
+    return 'moved';
+  });
 }

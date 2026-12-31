@@ -171,6 +171,10 @@ export interface Product {
    * the website shows this copy wherever the picture is large.
    */
   hdHash?: string;
+  /** El Obeid stock now lives in inventory/elobeid__{id} (see db/stock-source). */
+  stockMoved?: boolean;
+  /** Moved, but this device has no El Obeid inventory row: sizes are unknown, not zero. */
+  stockUnknown?: boolean;
 }
 
 /**

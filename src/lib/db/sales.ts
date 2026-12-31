@@ -34,6 +34,7 @@ import type {
   SaleItem,
   SaleReturn,
 } from '@/lib/types';
+import { elobeidStockPath, isStockMoved } from './stock-source';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 import { markApplied, normalizeStoredSizes } from './products';
@@ -496,9 +497,12 @@ export async function recordSale(
     const productSnaps = await Promise.all(
       productIds.map((id) => tx.get(doc(db(), COL.products, id))),
     );
-    const branchInventorySnaps = actor.branchId === 'elobeid'
-      ? []
-      : await Promise.all(productIds.map((id) => tx.get(doc(db(), COL.inventory, branchInventoryId(actor.branchId, id)))));
+    // El Obeid products that have been moved keep their stock in inventory too.
+    const inventorySnaps = await Promise.all(productIds.map((id, i) => (
+      actor.branchId !== 'elobeid' || isStockMoved(productSnaps[i]!.data())
+        ? tx.get(doc(db(), COL.inventory, branchInventoryId(actor.branchId, id)))
+        : null
+    )));
     const branchProductSnaps = actor.branchId === 'elobeid'
       ? []
       : await Promise.all(productIds.map((id) => tx.get(doc(db(), COL.branchProducts, branchProductId(actor.branchId, id)))));
@@ -537,6 +541,7 @@ export async function recordSale(
     const items: SaleItem[] = [];
     const left: RemainingStock = {};
     const legacyUpdates: { ref: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes>; reservedBySize: Record<string, number> }[] = [];
+    const movedUpdates: { ref: ReturnType<typeof doc>; productRef: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes>; reservedBySize: Record<string, number> }[] = [];
     const branchUpdates: {
       ref: ReturnType<typeof doc>;
       sizes: ReturnType<typeof normalizeStoredSizes>;
@@ -552,21 +557,26 @@ export async function recordSale(
 
       const data = snap.data();
       const productName = String(data.name ?? productLines[0]!.productName);
-      const branchInventorySnap = actor.branchId === 'elobeid' ? null : branchInventorySnaps[i];
+      const inventorySnap = inventorySnaps[i];
+      const moved = actor.branchId === 'elobeid' && isStockMoved(data);
       const branchProductSnap = actor.branchId === 'elobeid' ? null : branchProductSnaps[i];
       let branchInventoryData: Record<string, unknown> | null = null;
       let branchListPrice: number | null = null;
       let sizes: ReturnType<typeof normalizeStoredSizes>;
-      if (actor.branchId === 'elobeid') {
+      if (moved) {
+        if (!inventorySnap?.exists()) throw new AppError(`لا يوجد مخزون مسجل للمنتج "${productName}" في الأبيض.`);
+        branchInventoryData = inventorySnap.data();
+        sizes = normalizeStoredSizes(branchInventoryData);
+      } else if (actor.branchId === 'elobeid') {
         sizes = normalizeStoredSizes(data);
       } else {
-        if (!branchInventorySnap?.exists()) {
+        if (!inventorySnap?.exists()) {
           throw new AppError(`لا يوجد مخزون مسجل للمنتج "${productName}" في هذا الفرع.`);
         }
         if (!branchProductSnap?.exists() || branchProductSnap.data().isAvailable === false) {
           throw new AppError(`المنتج "${productName}" غير متاح للبيع في هذا الفرع.`);
         }
-        branchInventoryData = branchInventorySnap.data();
+        branchInventoryData = inventorySnap.data();
         if (branchInventoryData.branchId !== actor.branchId || branchInventoryData.productId !== productId) {
           throw new AppError('هوية مخزون الفرع غير متطابقة لهذا المنتج.');
         }
@@ -580,7 +590,7 @@ export async function recordSale(
         }
         sizes = normalizeStoredSizes(branchInventoryData);
       }
-      const currentReserved = { ...(((actor.branchId === 'elobeid' ? data.reservedBySize : branchInventoryData?.reservedBySize) as Record<string, number> | undefined) ?? {}) };
+      const currentReserved = { ...(((branchInventoryData ? branchInventoryData.reservedBySize : data.reservedBySize) as Record<string, number> | undefined) ?? {}) };
 
       for (const line of productLines) {
         const index = sizes.findIndex((s) => s.size === line.size);
@@ -627,11 +637,13 @@ export async function recordSale(
         for (const line of productLines) currentReserved[line.size] = Math.max(0, Number(currentReserved[line.size] ?? 0) - line.qty);
         for (const key of Object.keys(currentReserved)) if (currentReserved[key] === 0) delete currentReserved[key];
       }
-      if (actor.branchId === 'elobeid') {
+      if (moved) {
+        movedUpdates.push({ ref: inventorySnap!.ref, productRef: snap.ref, sizes, reservedBySize: currentReserved });
+      } else if (actor.branchId === 'elobeid') {
         legacyUpdates.push({ ref: snap.ref, sizes, reservedBySize: currentReserved });
       } else {
         branchUpdates.push({
-          ref: branchInventorySnap!.ref,
+          ref: inventorySnap!.ref,
           sizes,
           raw: branchInventoryData!,
           productId,
@@ -647,6 +659,10 @@ export async function recordSale(
         lastSoldAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    }
+    for (const update of movedUpdates) {
+      tx.update(update.ref, { sizes: update.sizes, reservedBySize: update.reservedBySize, updatedAt: serverTimestamp() });
+      tx.update(update.productRef, { lastSoldAt: serverTimestamp(), updatedAt: serverTimestamp() });
     }
     for (const update of branchUpdates) {
       tx.update(update.ref, {
@@ -854,14 +870,22 @@ export async function recordReturn(
       const productRef = doc(db(), COL.products, line.productId);
       const productSnap = await tx.get(productRef);
       if (productSnap.exists()) {
+        let stockRef = productRef;
+        let stockData = productSnap.data();
+        if (isStockMoved(stockData)) {
+          stockRef = doc(db(), elobeidStockPath(line.productId));
+          const moved = await tx.get(stockRef);
+          if (!moved.exists()) throw new AppError('مخزون الأبيض غير موجود لإرجاع القطعة.');
+          stockData = moved.data();
+        }
         // Normalize legacy rows before rewriting their size array.
-        const sizes = normalizeStoredSizes(productSnap.data());
+        const sizes = normalizeStoredSizes(stockData);
         const index = sizes.findIndex((s) => s.size === line.size);
         const nextSizes =
           index === -1
             ? [...sizes, reconcileSize({ size: line.size, qty: 0, lots: restored })]
             : sizes.map((s, i) => (i === index ? reconcileSize({ ...s, lots: [...s.lots, ...restored] }) : s));
-        tx.update(productRef, { sizes: nextSizes, updatedAt: serverTimestamp() });
+        tx.update(stockRef, { sizes: nextSizes, updatedAt: serverTimestamp() });
       }
     } else {
       const inventoryRef = doc(db(), COL.inventory, branchInventoryId(fresh.branchId, line.productId));

@@ -1,4 +1,5 @@
 import { invoiceNumber } from '@/lib/db/sale-math';
+import { elobeidStock, elobeidStockPath, isStockMoved } from '@/lib/db/stock-source';
 import { adminConfigured, transactDocuments, type TransactionWrite } from '@/lib/social/admin';
 import { cleanCustomer, deliveryFeeFor, isOrderId, OrderProblem, type OrderRequest } from '@/lib/store/order-model';
 import { fetchCatalog, fetchStoreConfig } from '@/lib/store/server';
@@ -66,7 +67,10 @@ export async function POST(req: Request) {
     }
     const lines = [...grouped.entries()].map(([key, qty]) => { const [productId, size] = JSON.parse(key) as [string, string]; return { productId, size, qty }; });
     const catalogById = new Map(catalog.map((item) => [item.id, item]));
-    const inventoryPaths = [...new Set(lines.map((line) => branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`))];
+    // El Obeid may hold stock on the product or in inventory: read both, decide inside.
+    const inventoryPaths = [...new Set(lines.flatMap((line) => branchId === 'elobeid'
+      ? [`products/${line.productId}`, elobeidStockPath(line.productId)]
+      : [`inventory/${branchId}__${line.productId}`]))];
     const productPaths = [...new Set(lines.map((line) => `branchProducts/${branchId}__${line.productId}`))];
     const orderPath = `orders/${orderId}`, reservationPath = `websiteReservations/${orderId}`;
     const customer = cleanCustomer(body.customer ?? {}, fulfilment);
@@ -77,10 +81,12 @@ export async function POST(req: Request) {
       const priced = lines.map((line) => {
         const product = catalogById.get(line.productId);
         const commercial = docs.get(`branchProducts/${branchId}__${line.productId}`)?.data;
-        const inventoryPath = branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`;
-        const inventory = docs.get(inventoryPath)?.data;
+        const central = branchId === 'elobeid' ? docs.get(`products/${line.productId}`)?.data : undefined;
+        const inventory = branchId === 'elobeid'
+          ? elobeidStock(central, docs.get(elobeidStockPath(line.productId))?.data)
+          : docs.get(`inventory/${branchId}__${line.productId}`)?.data;
         const validCommercial = commercial && commercial.branchId === branchId && commercial.isAvailable !== false;
-        const legacyElObeidPrice = branchId === 'elobeid' ? Number(inventory?.sellPrice ?? product?.price) : NaN;
+        const legacyElObeidPrice = branchId === 'elobeid' ? Number(central?.sellPrice ?? product?.price) : NaN;
         if (!product || (!validCommercial && branchId !== 'elobeid') || (commercial && commercial.isAvailable === false) || !inventory || (branchId !== 'elobeid' && inventory.branchId !== branchId)) throw new OrderProblem('المنتج غير متوفر في الفرع المختار حالياً.');
         const size = (Array.isArray(inventory.sizes) ? inventory.sizes : []).find((row) => row && typeof row === 'object' && (row as Record<string, unknown>).size === line.size) as Record<string, unknown> | undefined;
         const physical = Math.max(0, Math.floor(Number(size?.qty ?? 0)));
@@ -96,9 +102,10 @@ export async function POST(req: Request) {
       const order = { branchId, number: invoiceNumber(orderId), status: 'new', items: priced, subtotal, deliveryFee, total: subtotal + deliveryFee,
         promoCode: typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '', fulfilment, customer,
         reservationExpiresAtMs: expiresAtMs, reservationStatus: 'active' };
-      const writes: TransactionWrite[] = inventoryPaths.map((path) => {
+      const writes: TransactionWrite[] = [...new Set(priced.map((line) => line.productId))].map((productId) => {
+        const path = branchId !== 'elobeid' ? `inventory/${branchId}__${productId}`
+          : isStockMoved(docs.get(`products/${productId}`)?.data) ? elobeidStockPath(productId) : `products/${productId}`;
         const current = docs.get(path)?.data ?? {};
-        const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
         for (const line of priced.filter((x) => x.productId === productId)) reservedBySize[line.size] = Number(reservedBySize[line.size] ?? 0) + line.qty;
         return { path, data: { reservedBySize, updatedAt: new Date() }, updateMask: ['reservedBySize', 'updatedAt'] };

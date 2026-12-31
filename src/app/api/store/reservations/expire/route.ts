@@ -1,3 +1,4 @@
+import { elobeidStockPath, isStockMoved } from '@/lib/db/stock-source';
 import { adminConfigured, queryAdminDocuments, transactDocuments, type TransactionWrite } from '@/lib/social/admin';
 
 export const runtime = 'nodejs';
@@ -16,7 +17,10 @@ export async function GET(req: Request) {
     if (row.data.status !== 'active' || typeof row.data.branchId !== 'string' || !Array.isArray(row.data.lines)) continue;
     const branchId = row.data.branchId;
     const lines = row.data.lines.filter((line): line is { productId: string; size: string; qty: number } => !!line && typeof line === 'object' && typeof (line as Record<string, unknown>).productId === 'string' && typeof (line as Record<string, unknown>).size === 'string' && Number.isSafeInteger((line as Record<string, unknown>).qty) && Number((line as Record<string, unknown>).qty) > 0);
-    const inventoryPaths = [...new Set(lines.map((line) => branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`))];
+    const productIds = [...new Set(lines.map((line) => line.productId))];
+    const inventoryPaths = productIds.flatMap((id) => branchId === 'elobeid'
+      ? [`products/${id}`, elobeidStockPath(id)]
+      : [`inventory/${branchId}__${id}`]);
     const reservationPath = `websiteReservations/${row.id}`, orderPath = `orders/${row.id}`;
     const outcome = await transactDocuments([reservationPath, orderPath, ...inventoryPaths], (docs) => {
       const reservation = docs.get(reservationPath)?.data, order = docs.get(orderPath)?.data;
@@ -29,10 +33,12 @@ export async function GET(req: Request) {
       // A delivered order may still be queued on an offline device. Its sale transaction
       // consumes the reservation when sync reaches Firestore; never release it here.
       if (order?.status === 'delivered') return { result: 'deferred' as const, writes: [{ path: reservationPath, data: { expiresAtMs: Date.now() + 15 * 60 * 1000, updatedAt: new Date() }, updateMask: ['expiresAtMs', 'updatedAt'] }] };
-      const writes: TransactionWrite[] = inventoryPaths.flatMap((path) => {
+      const writes: TransactionWrite[] = productIds.flatMap((productId) => {
+        // The hold lives wherever the stock lives now (migration carries it over).
+        const path = branchId !== 'elobeid' ? `inventory/${branchId}__${productId}`
+          : isStockMoved(docs.get(`products/${productId}`)?.data) ? elobeidStockPath(productId) : `products/${productId}`;
         const current = docs.get(path)?.data;
         if (!current) return [];
-        const productId = branchId === 'elobeid' ? path.slice('products/'.length) : path.slice(`inventory/${branchId}__`.length);
         const reservedBySize = { ...((current.reservedBySize as Record<string, number> | undefined) ?? {}) };
         for (const line of lines.filter((item) => item.productId === productId)) {
           reservedBySize[line.size] = Math.max(0, Number(reservedBySize[line.size] ?? 0) - line.qty);

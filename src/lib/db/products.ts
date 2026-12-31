@@ -10,6 +10,8 @@ import {
   setDoc,
   updateDoc,
   type Timestamp,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { useMemo } from 'react';
 import { db } from '@/lib/firebase';
@@ -21,6 +23,8 @@ import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { useOutbox } from '@/lib/offline/outbox';
 import { applyPendingToProducts } from '@/lib/offline/overlay';
 import { probablyOnline, settle, withTimeout } from '@/lib/offline/write';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { elobeidStockPath, isStockMoved } from './stock-source';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
 import { applyManualQty, reconcileSize } from './sale-math';
@@ -94,13 +98,22 @@ export async function applyStockOperation(
     const receipt = await tx.get(receiptRef);
     const product = await tx.get(productRef);
     if (!product.exists()) throw new AppError('المنتج غير موجود.');
+    const moved = isStockMoved(product.data());
+    const inventoryRef = doc(db(), elobeidStockPath(productId));
+    const inventory = moved ? await tx.get(inventoryRef) : null;
+    if (inventory && !inventory.exists()) throw new AppError('مخزون الأبيض لهذا المنتج غير موجود.');
     if (receipt.exists()) return false;
-    const data = product.data();
+    const data = (inventory ?? product).data()!;
+    const receiptData = {
+      ...(moved ? { branchId: 'elobeid' } : {}),
+      productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp(),
+    };
     if (wasApplied(data, opId)) {
-      tx.set(receiptRef, { productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp() });
+      tx.set(receiptRef, receiptData);
       return false;
     }
-    const changed = mutate(data);
+    // The product's cost stays the fallback for stock that predates lots.
+    const changed = mutate({ ...product.data(), ...data });
     const reservedBySize = (data.reservedBySize && typeof data.reservedBySize === 'object'
       ? data.reservedBySize : {}) as Record<string, number>;
     const nextSizes = Array.isArray(changed.sizes) ? changed.sizes as SizeStock[] : [];
@@ -109,8 +122,13 @@ export async function applyStockOperation(
       const physical = nextSizes.find((row) => row.size === size)?.qty ?? 0;
       if (physical < reserved) throw new AppError('لا يمكن خفض مخزون مقاس عليه حجوزات طلبات إلكترونية.');
     }
-    tx.update(productRef, { ...changed, updatedAt: serverTimestamp() });
-    tx.set(receiptRef, { productId, opId, operationType, createdBy: actorUid, createdAt: serverTimestamp() });
+    tx.update(moved ? inventoryRef : productRef, {
+      ...changed,
+      // Receipts for moved stock are checked against the inventory document.
+      ...(moved ? { appliedOps: markApplied(data, opId) } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(receiptRef, receiptData);
     return true;
   });
 }
@@ -144,6 +162,46 @@ export function mapProduct(id: string, raw: Record<string, unknown>): Product {
     socialExclude: raw.socialExclude === true,
     gallery: mapGallery(raw.gallery),
     hdHash: (raw.hdHash as string) || undefined,
+    // A moved product's own `sizes` are a stale snapshot; never show them.
+    ...(isStockMoved(raw) ? { stockMoved: true, stockUnknown: true, sizes: [] } : {}),
+  };
+}
+
+/** Puts each moved product's live El Obeid stock back on it, so screens read one shape. */
+export function withElobeidStock(
+  products: Product[],
+  rows: { productId: string; sizes: SizeStock[] }[],
+): Product[] {
+  const stock = new Map(rows.map((row) => [row.productId, row.sizes]));
+  return products.map((p) => {
+    const sizes = p.stockMoved ? stock.get(p.id) : undefined;
+    return sizes ? { ...p, sizes, stockUnknown: false } : p;
+  });
+}
+
+function useStoredProducts() {
+  const { profile, isOwner } = useAuth();
+  // Staff of other branches may not read El Obeid's inventory, and do not need it.
+  const elobeid = !!profile && (isOwner || (profile.branchId ?? 'elobeid') === 'elobeid');
+  const products = useLiveQuery<Product>(
+    () => query(collection(db(), COL.products), orderBy('name')),
+    [],
+    mapProduct,
+  );
+  const stock = useLiveQuery<{ productId: string; sizes: SizeStock[] }>(
+    () => (elobeid ? query(collection(db(), COL.inventory), where('branchId', '==', 'elobeid')) : null),
+    [elobeid],
+    (_id, raw) => ({ productId: String(raw.productId ?? ''), sizes: normalizeStoredSizes(raw) }),
+  );
+  const data = useMemo(() => withElobeidStock(products.data, stock.data), [products.data, stock.data]);
+  // Before anything is moved, an inventory error (old rules) must not break the screens.
+  const needsStock = elobeid && products.data.some((p) => p.stockMoved);
+  return {
+    ...products,
+    data,
+    loading: products.loading || (needsStock && stock.loading),
+    fromCache: products.fromCache || (needsStock && stock.fromCache),
+    error: products.error ?? (needsStock ? stock.error : null),
   };
 }
 
@@ -157,23 +215,19 @@ export function mapProduct(id: string, raw: Record<string, unknown>): Product {
  * sold twice from one phone while the network is down.
  */
 export function useProducts() {
-  const state = useLiveQuery<Product>(
-    () => query(collection(db(), COL.products), orderBy('name')),
-    [],
-    mapProduct,
-  );
+  const state = useStoredProducts();
   const outbox = useOutbox();
-  const data = useMemo(() => applyPendingToProducts(state.data, outbox), [state.data, outbox]);
+  // These rows carry El Obeid's stock: another branch's queued work is not theirs.
+  const data = useMemo(
+    () => applyPendingToProducts(state.data, outbox.filter((e) => (e.branchId ?? 'elobeid') === 'elobeid')),
+    [state.data, outbox],
+  );
   return { ...state, data };
 }
 
 /** The server's view only, for code that must not count queued work twice. */
 export function useServerProducts() {
-  return useLiveQuery<Product>(
-    () => query(collection(db(), COL.products), orderBy('name')),
-    [],
-    mapProduct,
-  );
+  return useStoredProducts();
 }
 
 export function totalStock(p: Product): number {
@@ -338,7 +392,7 @@ async function processImage(file: File, productId: string): Promise<ImageOutcome
 export async function createProduct(
   input: ProductInput,
   image: File | null,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId?: string },
 ): Promise<{ id: string; warning: string | null }> {
   validate(input);
   const payload = {
@@ -387,7 +441,17 @@ export async function createProduct(
   }
 
   const gallery = await writeGallery(ref.id, input);
-  await settle(setDoc(ref, { ...payload, gallery }));
+  if ((actor.branchId ?? 'elobeid') === 'elobeid') {
+    const batch = writeBatch(db());
+    batch.set(ref, { ...payload, sizes: [], stockMoved: true, gallery });
+    batch.set(doc(db(), elobeidStockPath(ref.id)), {
+      branchId: 'elobeid', productId: ref.id, sizes: payload.sizes, reservedBySize: {},
+      appliedOps: [], updatedAt: serverTimestamp(),
+    });
+    await settle(batch.commit());
+  } else {
+    await settle(setDoc(ref, { ...payload, gallery }));
+  }
   await logActivity(actor, 'added_product', `أضاف المنتج "${payload.name}"`);
   return { id: ref.id, warning };
 }

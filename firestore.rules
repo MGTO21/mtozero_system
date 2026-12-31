@@ -112,6 +112,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // El Obeid is the original shop: it works before any branch record exists.
+    function branchOpen(branchId) {
+      return branchId == 'elobeid'
+        || (exists(/databases/$(database)/documents/branches/$(branchId))
+          && get(/databases/$(database)/documents/branches/$(branchId)).data.isActive == true);
+    }
+
     /* ---------- branches ---------- */
     match /branches/{branchId} {
       // Branch metadata is visible to signed-in shop members. Only the owner
@@ -157,16 +164,14 @@ service cloud.firestore {
     match /inventory/{inventoryId} {
       allow read: if (resource == null && member()) || (member() && canAccessBranch(resource.data.branchId));
       allow create: if member()
-        && exists(/databases/$(database)/documents/branches/$(request.resource.data.branchId))
-        && get(/databases/$(database)/documents/branches/$(request.resource.data.branchId)).data.isActive == true
+        && branchOpen(request.resource.data.branchId)
         && canAccessBranch(request.resource.data.branchId)
         && request.resource.data.branchId is string
         && request.resource.data.productId is string
         && request.resource.data.sizes is list
         && request.resource.data.appliedOps is list;
       allow update: if member()
-        && exists(/databases/$(database)/documents/branches/$(resource.data.branchId))
-        && get(/databases/$(database)/documents/branches/$(resource.data.branchId)).data.isActive == true
+        && branchOpen(resource.data.branchId)
         && canAccessBranch(resource.data.branchId)
         && request.resource.data.branchId == resource.data.branchId
         && request.resource.data.productId == resource.data.productId
@@ -318,7 +323,13 @@ service cloud.firestore {
       allow update: if member()
         && (isOwner() || myBranch() == 'elobeid'
           || !request.resource.data.diff(resource.data).affectedKeys().hasAny(
-            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt']));
+            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt']))
+        // Once stock has moved to inventory the old arrays are frozen, so an
+        // app version that predates the move fails loudly instead of diverging.
+        // Only the owner can move a product, and nobody can move it back.
+        && (resource.data.get('stockMoved', false)
+          ? !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sizes', 'reservedBySize', 'appliedOps', 'stockMoved'])
+          : isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['stockMoved']));
       // Products are archived (isArchived), never deleted — sales history depends
       // on them existing.
       allow delete: if false;

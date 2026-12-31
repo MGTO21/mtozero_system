@@ -5,7 +5,7 @@ import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, ConsumedLot, SizeStock, StockTransfer, StockTransferLine } from '@/lib/types';
 import { AppError, COL } from './collections';
-import { branchInventoryId } from './branch-inventory';
+import { branchInventoryId, requireMoved } from './branch-inventory';
 import { consumeFifo, reconcileSize } from './sale-math';
 import { normalizeStoredSizes } from './products';
 
@@ -246,6 +246,7 @@ export async function shipStockTransfer(transferId: string, actor: TransferActor
     const productIds = [...new Set(transfer.lines.map((line) => line.productId))];
     const refs = productIds.map((id) => doc(db(), COL.inventory, branchInventoryId(transfer.sourceBranchId, id)));
     const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+    if (transfer.sourceBranchId === 'elobeid') await Promise.all(productIds.map((id) => requireMoved(tx, id)));
     const nextByProduct = new Map<string, SizeStock[]>();
     const lines = transfer.lines.map((line) => {
       const index = productIds.indexOf(line.productId);
@@ -334,6 +335,7 @@ export async function receiveStockTransfer(
     const productIds = [...new Set(transfer.lines.filter((line) => (requested.get(line.productId + '|' + line.size) ?? 0) > 0).map((line) => line.productId))];
     const refs = productIds.map((id) => doc(db(), COL.inventory, branchInventoryId(transfer.destinationBranchId, id)));
     const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+    if (transfer.destinationBranchId === 'elobeid') await Promise.all(productIds.map((id) => requireMoved(tx, id)));
     const nextByProduct = new Map<string, SizeStock[]>();
     for (const id of productIds) {
       const snap = snapshots[productIds.indexOf(id)]!;

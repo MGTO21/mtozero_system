@@ -8,9 +8,12 @@ import { ErrorBlock } from '@/components/ui/Feedback';
 import { IconAlert, IconCheck, IconSync } from '@/components/ui/Icons';
 import { PageHeader, SectionTitle } from '@/components/ui/PageHeader';
 import { errorMessage } from '@/lib/db/collections';
+import { outboxEntries } from '@/lib/offline/outbox';
 import {
+  migrateElobeidProduct,
   previewElobeidInventoryMigration,
   type InventoryMigrationPreview,
+  type MigrationResolution,
 } from '@/lib/db/inventory-migration';
 import { num } from '@/lib/format';
 
@@ -69,13 +72,37 @@ export default function InventoryMigrationPage() {
     }
   }
 
+  async function migrate(ids: string[], resolution?: MigrationResolution) {
+    if (outboxEntries().length > 0) {
+      toast.error('في عمليات على الجهاز دا لسه ما اترسلت. زامنها أولاً.');
+      return;
+    }
+    const question = `حيتنقل مخزون ${num(ids.length)} منتج للنظام الجديد وما بيرجع للقديم. زامنت كل الأجهزة وحدّثت التطبيق فيها؟`;
+    if (!window.confirm(question)) return;
+    setLoading(true);
+    let moved = 0;
+    const failed: string[] = [];
+    for (const id of ids) {
+      try {
+        const result = await migrateElobeidProduct({ uid: actor.uid, role: profile?.role ?? '' }, id, resolution);
+        if (result === 'conflict') failed.push(id);
+        else moved += 1;
+      } catch (err) {
+        failed.push(`${id}: ${errorMessage(err)}`);
+      }
+    }
+    if (failed.length) toast.error(`اترحّل ${num(moved)}، وما اترحّل ${num(failed.length)} — راجع القائمة.`);
+    else toast.success(`اترحّل ${num(moved)} منتج`);
+    await runPreview();
+  }
+
   if (!isOwner) return <p className="py-10 text-center font-bold text-fg-3">للمالك فقط.</p>;
 
   return (
     <>
       <PageHeader
-        title="معاينة ترحيل المخزون"
-        subtitle="فحص مخزون الأبيض القديم قبل أي نقل — قراءة فقط"
+        title="ترحيل مخزون الأبيض"
+        subtitle="افحص أولاً، بعدها رحّل"
         action={
           <Button variant="ink" size="sm" loading={loading} icon={<IconSync className="h-4 w-4" />} onClick={() => void runPreview()}>
             فحص المخزون
@@ -86,8 +113,8 @@ export default function InventoryMigrationPage() {
       <div className="surface mb-4 flex items-start gap-3 border border-warn/50 p-3.5">
         <IconAlert className="mt-0.5 h-5 w-5 shrink-0 text-warn" />
         <div className="text-[0.88rem] leading-relaxed text-fg-2">
-          <p className="font-extrabold text-fg">المعاينة لا تنقل ولا تعدّل أي بيانات.</p>
-          <p>ما زال البيع والاستلام والجرد يعملون على المخزون القديم. لن يتم تفعيل الترحيل الفعلي قبل تحويل كل مسارات حركة المخزون معاً.</p>
+          <p className="font-extrabold text-fg">الفحص ما بيعدّل أي بيانات. الترحيل بيعدّل.</p>
+          <p>قبل الترحيل: حدّث التطبيق في كل الأجهزة وأرسل العمليات المعلّقة، وأوقف البيع لدقائق. النسخة القديمة من التطبيق ما بتقدر تعدّل منتجاً بعد ترحيله. المخزون القديم ما بيتمسح.</p>
         </div>
       </div>
 
@@ -123,6 +150,12 @@ export default function InventoryMigrationPage() {
             </section>
           ) : null}
 
+          {preview.ready > 0 ? (
+            <Button block className="mb-4" loading={loading} onClick={() => void migrate(preview.products.filter((p) => p.status === 'ready').map((p) => p.productId))}>
+              رحّل الجاهز ({num(preview.ready)})
+            </Button>
+          ) : null}
+
           <section>
             <SectionTitle>تفاصيل المنتجات</SectionTitle>
             <ul className="space-y-2">
@@ -144,6 +177,16 @@ export default function InventoryMigrationPage() {
                     <ul className="mt-2 border-t border-line pt-2 text-xs font-semibold leading-relaxed text-bad">
                       {product.issues.map((issue, index) => <li key={`${issue}-${index}`}>• {issueLabel(issue)}</li>)}
                     </ul>
+                  ) : null}
+                  {product.resolvable ? (
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <Button size="sm" variant="secondary" disabled={loading} onClick={() => void migrate([product.productId], 'use_products')}>
+                        اعتمد كمية المحل القديمة
+                      </Button>
+                      <Button size="sm" variant="secondary" disabled={loading} onClick={() => void migrate([product.productId], 'add')}>
+                        اجمع الكميتين
+                      </Button>
+                    </div>
                   ) : null}
                 </li>
               ))}

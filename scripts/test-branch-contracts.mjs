@@ -354,7 +354,7 @@ test('website-channel sales cannot bypass the reservation lifecycle', () => {
 
 
 test('El Obeid website holds use legacy product stock while other branches use branch inventory', () => {
-  assert.match(orderRoute, /branchId === 'elobeid' \? `products/);
+  assert.match(orderRoute, /elobeidStock\(central/);
   assert.match(orderRoute, /inventory\/\$\{branchId\}__/);
   const catalog = read('../src/app/api/store/branch-catalog/route.ts');
   assert.match(catalog, /readDocument\('products'/);
