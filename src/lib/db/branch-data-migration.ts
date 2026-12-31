@@ -12,12 +12,24 @@ type CollectionAudit = {
   missingBranchId: number;
   invalidBranchId: number;
 };
+type DuplicateCustomerSummary = {
+  id: string;
+  name: string;
+  phone: string;
+  branchId: string;
+  referralCode: string;
+  referredBy: string | null;
+  totalOrders: number;
+  totalSpent: number;
+  creditBalance: number;
+};
 type DuplicateIdentity = {
   phoneSuffix: string;
   branchIds: string[];
   customerIds: string[];
+  customers: DuplicateCustomerSummary[];
 };
-type DuplicateCode = { code: string; customerIds: string[] };
+type DuplicateCode = { code: string; customerIds: string[]; customers: DuplicateCustomerSummary[] };
 
 export interface BranchDataMigrationPreview {
   generatedAt: number;
@@ -108,12 +120,25 @@ export async function previewBranchDataMigration(
   const branchByCustomer = new Map([...customers.entries()].map(([id, raw]) => [id, branchOf(raw)]));
   const branchBySale = new Map([...sales.entries()].map(([id, raw]) => [id, branchOf(raw)]));
 
+  const customerSummaries = new Map<string, DuplicateCustomerSummary>();
   const phoneGroups = new Map<string, Array<{ id: string; branchId: string }>>();
   const codeGroups = new Map<string, string[]>();
   for (const doc of customerSnap.docs) {
     const raw = doc.data();
+    const branchId = branchOf(raw);
+    customerSummaries.set(doc.id, {
+      id: doc.id,
+      name: String(raw.name ?? 'عميل'),
+      phone: String(raw.phone ?? ''),
+      branchId,
+      referralCode: String(raw.referralCode ?? ''),
+      referredBy: typeof raw.referredBy === 'string' ? raw.referredBy : null,
+      totalOrders: Number(raw.totalOrders ?? 0),
+      totalSpent: Number(raw.totalSpent ?? 0),
+      creditBalance: Number(raw.creditBalance ?? 0),
+    });
     const phone = whatsappNumber(String(raw.phone ?? ''));
-    if (phone) phoneGroups.set(phone, [...(phoneGroups.get(phone) ?? []), { id: doc.id, branchId: branchOf(raw) }]);
+    if (phone) phoneGroups.set(phone, [...(phoneGroups.get(phone) ?? []), { id: doc.id, branchId }]);
     const code = String(raw.referralCode ?? '').trim().toUpperCase();
     if (code) codeGroups.set(code, [...(codeGroups.get(code) ?? []), doc.id]);
   }
@@ -123,14 +148,24 @@ export async function previewBranchDataMigration(
   for (const [phone, entries] of phoneGroups) {
     if (entries.length < 2) continue;
     const branchIds = [...new Set(entries.map((entry) => entry.branchId))].sort();
-    const item = { phoneSuffix: phone.slice(-4), branchIds, customerIds: entries.map((entry) => entry.id) };
+    const customerIds = entries.map((entry) => entry.id);
+    const item = {
+      phoneSuffix: phone.slice(-4),
+      branchIds,
+      customerIds,
+      customers: customerIds.map((id) => customerSummaries.get(id)!).filter(Boolean),
+    };
     if (branchIds.length > 1) duplicatePhonesAcrossBranches.push(item);
     else duplicatePhonesWithinBranch.push(item);
   }
 
   const duplicateReferralCodes: DuplicateCode[] = [...codeGroups.entries()]
     .filter(([, ids]) => ids.length > 1)
-    .map(([code, customerIds]) => ({ code, customerIds }));
+    .map(([code, customerIds]) => ({
+      code,
+      customerIds,
+      customers: customerIds.map((id) => customerSummaries.get(id)!).filter(Boolean),
+    }));
 
   let salesMissingCustomer = 0;
   let salesCustomerBranchMismatch = 0;
