@@ -169,6 +169,17 @@ test('shipment receiving and stock count continue against migrated El Obeid inve
   assert.equal(units(await elobeid(), '42'), 4);
 });
 
+test('legacy reservations above physical stock block migration', async () => {
+  await seed({
+    'products/shoe': product([row('42', lot(3, 30, 1))], { reservedBySize: { '42': 4 } }),
+  });
+  const preview = await app.previewElobeidInventoryMigration(owner);
+  const item = preview.products.find((entry: { productId: string }) => entry.productId === 'shoe');
+  assert.equal(item?.status, 'conflict');
+  assert.ok(item?.issues.includes('legacy_reservations_exceed_stock'));
+  await assert.rejects(move());
+});
+
 test('a migrated marker without its inventory document is reported as a conflict', async () => {
   await seed({
     'products/shoe': product([row('42', lot(3, 30, 1))], { stockMoved: true }),
