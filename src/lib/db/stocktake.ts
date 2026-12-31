@@ -10,15 +10,18 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { AdjustOp, CountLineOp, CountOp } from '@/lib/offline/outbox';
 import { settle } from '@/lib/offline/write';
-import type { Product, SizeStock, StockCount, StockCountLine } from '@/lib/types';
+import type { BranchId, Product, SizeStock, StockCount, StockCountLine } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
-import { applyManualQty, markApplied, normalizeStoredSizes, wasApplied } from './products';
+import { applyManualQty, applyStockOperation, markApplied, normalizeStoredSizes } from './products';
+import { adjustBranchInventory } from './branch-inventory';
 
 export { sizeAverageCost } from './sale-math';
 
@@ -32,13 +35,23 @@ export function mapStockCount(id: string, raw: Record<string, unknown>): StockCo
     countedBy: String(raw.countedBy ?? ''),
     countedByName: String(raw.countedByName ?? ''),
     createdAt: (raw.createdAt as Timestamp) ?? null,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
   };
 }
 
 export function useStockCounts(max = 20) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<StockCount>(
-    () => query(collection(db(), COL.stockCounts), orderBy('createdAt', 'desc'), limit(max)),
-    [max],
+    () => profile
+      ? query(
+          collection(db(), COL.stockCounts),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('createdAt', 'desc'),
+          limit(max),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch, max],
     mapStockCount,
   );
 }
@@ -96,20 +109,12 @@ export function countLines(draft: CountDraft[]): CountLineOp[] {
 async function shiftProduct(
   opId: string,
   productId: string,
-  productName: string,
   moves: { size: string; delta: number; cost: number; remove?: boolean }[],
+  actorUid: string,
+  operationType: 'stock_adjust' | 'stock_count' = 'stock_adjust',
 ): Promise<boolean> {
-  return runTransaction(db(), async (tx) => {
-    const ref = doc(db(), COL.products, productId);
-    const snap = await tx.get(ref);
-    if (!snap.exists()) throw new AppError(`المنتج "${productName}" غير موجود.`);
-    const data = snap.data();
-    if (wasApplied(data, opId)) return false;
-
+  return applyStockOperation(opId, productId, operationType, actorUid, (data) => {
     const fallbackCost = Number(data.costPrice ?? 0);
-    // Normalized, not reconciled raw: the untouched sizes of this product are
-    // rewritten along with the changed ones, and a pre-lot size row has no
-    // `lots` to rebuild its quantity from.
     let next: SizeStock[] = normalizeStoredSizes(data);
     for (const move of moves) {
       const index = next.findIndex((s) => s.size === move.size);
@@ -128,26 +133,28 @@ async function shiftProduct(
         next = next.map((s, i) => (i === index ? adjusted : s));
       }
     }
-
     next.sort((a, b) => {
       const na = Number(a.size);
       const nb = Number(b.size);
       if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
       return a.size.localeCompare(b.size, 'ar');
     });
-
-    tx.update(ref, { sizes: next, appliedOps: markApplied(data, opId), updatedAt: serverTimestamp() });
-    return true;
+    return { sizes: next, appliedOps: markApplied(data, opId) };
   });
 }
 
 /**
  * Corrects stock to match a physical count, one product per transaction so a
  * single failure cannot roll back an afternoon of counting. Safe to run again:
- * products already corrected by this count are skipped, and the count record
+ * product/branch inventory documents already corrected by this count are skipped, and the count record
  * is keyed by the same id.
  */
-export async function applyCount(opId: string, op: CountOp, actor: { uid: string; name: string }, at: number) {
+export async function applyCount(
+  opId: string,
+  op: CountOp,
+  actor: { uid: string; name: string; branchId: BranchId },
+  at: number,
+) {
   const byProduct = new Map<string, CountLineOp[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
@@ -156,12 +163,28 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
   let firstError: unknown = null;
   for (const [productId, rows] of byProduct) {
     try {
-      await shiftProduct(
-        opId,
-        productId,
-        rows[0]!.productName,
-        rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
-      );
+      if (actor.branchId === 'elobeid') {
+        await shiftProduct(
+          opId,
+          productId,
+          rows.map((r) => ({ size: r.size, delta: r.countedQty - r.systemQty, cost: r.costPrice })),
+          actor.uid,
+          'stock_count',
+        );
+      } else {
+        await adjustBranchInventory(
+          actor.branchId,
+          productId,
+          opId,
+          actor.uid,
+          rows.map((r) => ({
+            size: r.size,
+            delta: r.countedQty - r.systemQty,
+            costPrice: r.costPrice,
+          })),
+          'stock_count',
+        );
+      }
     } catch (err) {
       firstError ??= err;
     }
@@ -169,22 +192,29 @@ export async function applyCount(opId: string, op: CountOp, actor: { uid: string
   if (firstError) throw firstError;
 
   const { shortage, surplus } = varianceValue(op.lines);
-  await settle(
-    setDoc(doc(db(), COL.stockCounts, opId), {
+  const countRef = doc(db(), COL.stockCounts, opId);
+  await runTransaction(db(), async (tx) => {
+    const existing = await tx.get(countRef);
+    if (existing.exists()) return;
+    tx.set(countRef, {
       note: op.note.trim() || null,
+      branchId: actor.branchId,
       lines: op.lines,
       shortageValue: shortage,
       surplusValue: surplus,
       countedBy: actor.uid,
       countedByName: actor.name,
       createdAt: Timestamp.fromMillis(at),
-    }),
-  );
+    });
+  });
 
+  // The record is durable at this point. Re-issue the deterministic best-effort
+  // audit write on replay too; activity logging is not part of stock atomicity.
   await logActivity(
     actor,
     'stock_count',
     `جرد ${op.lines.length} مقاس — نقص بقيمة ${Math.round(shortage)} ج وزيادة ${Math.round(surplus)} ج`,
+    `stock_count_${opId}`,
   );
 }
 
@@ -213,17 +243,29 @@ export function adjustmentLines(
   return lines;
 }
 
-export async function applyAdjust(opId: string, op: AdjustOp, actor: { uid: string; name: string }) {
-  const applied = await shiftProduct(
+export async function applyAdjust(
+  opId: string,
+  op: AdjustOp,
+  actor: { uid: string; name: string; branchId: BranchId },
+) {
+  if (actor.branchId !== 'elobeid') {
+    throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. شاشة تعديل المنتج لم تُربط بعد بمخزون الفرع.');
+  }
+  await shiftProduct(
     opId,
     op.productId,
-    op.productName,
     op.lines.map((l) => ({ size: l.size, delta: l.delta, cost: op.costPrice, remove: l.remove })),
+    actor.uid,
   );
-  if (applied) {
-    const summary = op.lines
-      .map((l) => (l.remove ? `حذف مقاس ${l.size}` : `${l.size}: ${l.delta > 0 ? '+' : ''}${l.delta}`))
-      .join('، ');
-    await logActivity(actor, 'stock_adjusted', `عدّل كميات "${op.productName}" — ${summary}`);
-  }
+  // Re-issue the deterministic best-effort audit write on replay; it is not
+  // part of the stock transaction and does not guarantee durable audit repair.
+  const summary = op.lines
+    .map((l) => (l.remove ? `حذف مقاس ${l.size}` : `${l.size}: ${l.delta > 0 ? '+' : ''}${l.delta}`))
+    .join('، ');
+  await logActivity(
+    actor,
+    'stock_adjusted',
+    `عدّل كميات "${op.productName}" — ${summary}`,
+    `stock_adjusted_${opId}`,
+  );
 }

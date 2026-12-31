@@ -11,6 +11,7 @@ import { categoryById, isNewArrival, salePercent, sizeGuideFor } from '@/lib/sto
 import { jsonLd, productGraph, productSummary } from '@/lib/store/seo';
 import { siteUrl } from '@/lib/store/site';
 import { productHdPath, productPictures } from '@/lib/store/paths';
+import { fetchBranchProduct } from '@/lib/store/branch-server';
 import { fetchCatalog, fetchProduct, fetchStoreConfig, STORE_REVALIDATE, fetchCategories } from '@/lib/store/server';
 
 export const revalidate = STORE_REVALIDATE;
@@ -26,7 +27,7 @@ export function generateStaticParams(): { id: string }[] {
   return [];
 }
 
-type Props = { params: { id: string } };
+type Props = { params: { id: string }; searchParams?: { branch?: string } };
 
 /** Folds Arabic letter variants so "اديدس" and "أديداس" compare equal enough. */
 function normalizeName(text: string): string {
@@ -63,12 +64,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ProductPage({ params }: Props) {
-  const [item, config, catalog, categories] = await Promise.all([fetchProduct(params.id), fetchStoreConfig(), fetchCatalog(), fetchCategories()]);
+export default async function ProductPage({ params, searchParams }: Props) {
+  const branchId = searchParams?.branch === 'omdurman' ? 'omdurman' : 'elobeid';
+  const [baseItem, config, catalog, categories, branchProduct] = await Promise.all([fetchProduct(params.id), fetchStoreConfig(), fetchCatalog(), fetchCategories(), fetchBranchProduct(params.id, branchId)]);
+  const item = baseItem ? (branchProduct
+    ? { ...baseItem, price: branchProduct.price, compareAtPrice: branchProduct.price < baseItem.compareAtPrice ? baseItem.compareAtPrice : 0, sizes: branchProduct.sizes }
+    : { ...baseItem, listed: false, soldOut: true, sizes: baseItem.sizes.map((size) => ({ ...size, state: 'out' as const })) }) : null;
   // A sold-out product keeps its page (and its place in Google) until it is back.
   if (!item || !(item.listed || item.soldOut)) notFound();
   const category = categoryById(categories, item.category);
-  const soldOut = !item.listed;
+  const soldOut = !item.listed || item.sizes.every((size) => size.state === 'out');
 
   // Same department, closest in price first: "ممكن يعجبك" should be affordable alternatives.
   const related = catalog
@@ -133,7 +138,7 @@ export default async function ProductPage({ params }: Props) {
               sizeGuide={sizeGuideFor(config, category.sizeKind)}
               category={category}
             />
-            <ProductShare name={item.name} path={`/p/${item.id}`} imagePath={productHdPath(item)} />
+            <ProductShare name={item.name} path={`/p/${item.id}?branch=${branchId}`} imagePath={productHdPath(item)} />
           </div>
 
           {/* Always a few words about the product: the owner's description, or one

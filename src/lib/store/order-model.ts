@@ -12,6 +12,7 @@ export const MAX_LINE_QTY = 20;
 export interface OrderRequest {
   /** Chosen by the browser, so a retried request cannot create a second order. */
   id: string;
+  branchId: 'elobeid' | 'omdurman';
   items: { productId: string; size: string; qty: number }[];
   fulfilment: 'delivery' | 'pickup';
   promoCode: string;
@@ -62,13 +63,34 @@ export function cleanCustomer(raw: Partial<StoreOrder['customer']>, fulfilment: 
 export function priceItems(lines: OrderRequest['items'], catalog: Map<string, CatalogItem>): OrderItem[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new OrderProblem('السلة فاضية.');
   if (lines.length > MAX_ORDER_LINES) throw new OrderProblem('الطلب فيهو أصناف كتيرة — قسّمو على طلبين.');
-  return lines.map((line) => {
-    const item = typeof line?.productId === 'string' ? catalog.get(line.productId) : undefined;
+
+  // Consolidate repeated product/size rows before enforcing the quantity cap.
+  // This prevents splitting one size across rows to bypass MAX_LINE_QTY.
+  const quantities = new Map<string, number>();
+  const normalized: Array<{ productId: string; size: string; qty: number }> = [];
+  for (const line of lines) {
+    if (!line || typeof line !== 'object' || typeof line.productId !== 'string'
+      || typeof line.size !== 'string' || !Number.isSafeInteger(line.qty)) {
+      throw new OrderProblem('بيانات صنف في السلة غير صحيحة.');
+    }
+    const productId = line.productId.trim();
+    const sizeName = line.size.trim();
+    const item = catalog.get(productId);
     if (!item) throw new OrderProblem('في منتج في السلة ما بقى متوفر في الموقع — شيلو من السلة وجرّب تاني.');
-    const size = item.sizes.find((s) => s.size === String(line.size ?? ''));
-    if (!size || size.state === 'out') throw new OrderProblem(`${item.name}: مقاس ${line.size} خلص — شيلو من السلة أو اختار مقاس تاني.`);
-    const qty = Math.floor(Number(line.qty));
-    if (!(qty >= 1 && qty <= MAX_LINE_QTY)) throw new OrderProblem('الكمية غير صحيحة.');
-    return { productId: item.id, name: item.name, size: size.size, qty, price: item.price };
+    const size = item.sizes.find((s) => s.size === sizeName);
+    if (!size || size.state === 'out') throw new OrderProblem(`${item.name}: مقاس ${sizeName} خلص — شيلو من السلة أو اختار مقاس تاني.`);
+    if (line.qty < 1) throw new OrderProblem('الكمية غير صحيحة.');
+    const key = JSON.stringify([productId, size.size]);
+    const qty = (quantities.get(key) ?? 0) + line.qty;
+    if (qty > MAX_LINE_QTY) throw new OrderProblem('الكمية المطلوبة من نفس المقاس أكبر من الحد المسموح.');
+    quantities.set(key, qty);
+    const existing = normalized.find((entry) => entry.productId === productId && entry.size === size.size);
+    if (existing) existing.qty = qty;
+    else normalized.push({ productId, size: size.size, qty });
+  }
+
+  return normalized.map((line) => {
+    const item = catalog.get(line.productId)!;
+    return { productId: item.id, name: item.name, size: line.size, qty: line.qty, price: item.price };
   });
 }

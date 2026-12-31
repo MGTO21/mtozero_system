@@ -31,6 +31,19 @@ export const SIZE_KIND_LABEL: Record<SizeKind, { title: string; hint: string }> 
   none: { title: 'بدون مقاسات', hint: 'عطور، شنط، إكسسوارات — مقاس واحد' },
 };
 export type Role = 'owner' | 'employee';
+
+export type BranchId = 'elobeid' | 'omdurman' | (string & {});
+
+export interface Branch {
+  id: BranchId;
+  name: string;
+  city: string;
+  isActive: boolean;
+  createdAt: Timestamp | null;
+  createdBy: string;
+  /** Account authorized to approve incoming stock transfers for this branch. */
+  managerUid?: string | null;
+}
 export type PaymentStatus = 'paid' | 'debt' | 'partial';
 export type Channel = 'whatsapp' | 'facebook' | 'in_person' | 'website' | 'other';
 
@@ -86,6 +99,7 @@ export interface ConsumedLot {
 /** A delivery of goods. Several can be grouped while staying individually visible. */
 export interface Shipment {
   id: string;
+  branchId: BranchId;
   code: string;
   name: string;
   supplier?: string;
@@ -103,6 +117,7 @@ export interface Shipment {
 /** A named bundle of shipments. Members keep their own identity inside it. */
 export interface ShipmentGroup {
   id: string;
+  branchId: BranchId;
   name: string;
   note?: string;
   createdAt: Timestamp | null;
@@ -156,6 +171,82 @@ export interface Product {
    * the website shows this copy wherever the picture is large.
    */
   hdHash?: string;
+  /** El Obeid stock now lives in inventory/elobeid__{id} (see db/stock-source). */
+  stockMoved?: boolean;
+  /** Moved, but this device has no El Obeid inventory row: sizes are unknown, not zero. */
+  stockUnknown?: boolean;
+}
+
+/**
+ * Branch-specific commercial settings. Product identity remains central while
+ * each branch owns its selling price and availability.
+ */
+export interface BranchProduct {
+  id: string;
+  branchId: BranchId;
+  productId: string;
+  sellPrice: number;
+  lowStockThreshold: number;
+  isAvailable: boolean;
+  updatedAt: Timestamp | null;
+}
+
+/**
+ * Physical stock for one product in one branch. Lots stay together with their
+ * size rows so FIFO can be consumed atomically from this single document.
+ * This is the target model; legacy Product.sizes remains during migration.
+ */
+export interface BranchInventory {
+  id: string;
+  branchId: BranchId;
+  productId: string;
+  sizes: SizeStock[];
+  updatedAt: Timestamp | null;
+  appliedOps?: string[];
+}
+
+/** Lifecycle of an inter-branch stock transfer. */
+export type StockTransferStatus =
+  | 'pending'
+  | 'approved'
+  | 'shipped'
+  | 'partially_received'
+  | 'received'
+  | 'rejected'
+  | 'cancelled';
+
+export interface StockTransferLine {
+  productId: string;
+  productName: string;
+  size: string;
+  requestedQty: number;
+  approvedQty: number;
+  shippedQty: number;
+  receivedQty: number;
+  /** Original FIFO lots and their costs travel with the physical goods. */
+  lots: ConsumedLot[];
+}
+
+export interface StockTransfer {
+  id: string;
+  sourceBranchId: BranchId;
+  destinationBranchId: BranchId;
+  status: StockTransferStatus;
+  lines: StockTransferLine[];
+  requestedBy: string;
+  requestedByName: string;
+  approvedBy?: string | null;
+  approvedByName?: string | null;
+  shippedBy?: string | null;
+  receivedBy?: string | null;
+  rejectedBy?: string | null;
+  rejectedByName?: string | null;
+  rejectionReason?: string;
+  cancelledBy?: string | null;
+  cancelledByName?: string | null;
+  note?: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface ProductPhoto {
@@ -373,6 +464,8 @@ export interface OrderItem {
 /** An order placed on the online store: orders/{id}. */
 export interface StoreOrder {
   id: string;
+  /** Operational branch that owns this order; legacy orders belong to El Obeid. */
+  branchId: BranchId;
   number: string;
   status: OrderStatus;
   items: OrderItem[];
@@ -433,6 +526,8 @@ export interface SaleItem {
  */
 export interface Sale {
   id: string;
+  /** Branch where the transaction was recorded; legacy sales belong to El Obeid. */
+  branchId: BranchId;
   items: SaleItem[];
   /** Sum of line profits minus referral credit, kept denormalized for reports. */
   profit: number;
@@ -508,7 +603,7 @@ export interface Promo {
 /**
  * What a customer may see about themselves without signing in. Kept apart from
  * the customer record on purpose: first name only, no phone, no spend history,
- * no debts. Document id is the normalized phone.
+ * no debts. El Obeid keeps the legacy phone id; other branches prefix it with branchId.
  */
 export interface CustomerCard {
   firstName: string;
@@ -533,6 +628,8 @@ export interface CreditGrant {
 
 export interface Expense {
   id: string;
+  /** Branch that owns this expense; legacy records belong to El Obeid. */
+  branchId: BranchId;
   title: string;
   amount: number;
   category: string;
@@ -543,6 +640,8 @@ export interface Expense {
 
 export interface AppUser {
   uid: string;
+  /** Operational branch; null is reserved for central owners. */
+  branchId?: BranchId | null;
   name: string;
   email: string;
   role: Role;
@@ -591,6 +690,8 @@ export interface ActivityEntry {
 /** Partial or full repayment against a sale recorded as debt. */
 export interface DebtPayment {
   id: string;
+  /** Branch that received the repayment; legacy records belong to El Obeid. */
+  branchId: BranchId;
   saleId: string;
   customerName: string;
   amount: number;
@@ -607,6 +708,8 @@ export interface DebtPayment {
  */
 export interface Customer {
   id: string;
+  /** Home branch for customer identity and wallet; legacy records belong to El Obeid. */
+  branchId: BranchId;
   name: string;
   /** Normalized to 249XXXXXXXXX so the same person is never stored twice. */
   phone: string;
@@ -632,8 +735,12 @@ export interface Referral {
   id: string;
   referrerId: string;
   referrerName: string;
+  /** Branch that owns the referrer's customer wallet. */
+  referrerBranchId: BranchId;
   referredId: string;
   referredName: string;
+  /** Branch where the referred customer's qualifying purchase occurred. */
+  referredBranchId: BranchId;
   saleId: string;
   reward: number;
   createdAt: Timestamp | null;
@@ -662,6 +769,7 @@ export interface StockCountLine {
  */
 export interface StockCount {
   id: string;
+  branchId: BranchId;
   note?: string;
   lines: StockCountLine[];
   /** Value of what was missing, at cost. */
@@ -720,6 +828,8 @@ export const DEFAULT_SETTINGS: ShopSettings = {
 
 export interface SaleReturn {
   id: string;
+  /** Branch that processed the return; legacy records belong to El Obeid. */
+  branchId: BranchId;
   saleId: string;
   productId: string;
   productName: string;

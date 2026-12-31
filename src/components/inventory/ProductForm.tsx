@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button, IconButton } from '@/components/ui/Button';
 import { IconImage, IconPlus, IconTrash, IconX } from '@/components/ui/Icons';
@@ -20,6 +20,8 @@ import { hashString } from '@/lib/db/store';
 import { galleryImagePath } from '@/lib/store/paths';
 import { formatBytes, makeThumbnail } from '@/lib/image';
 import { submitStockAdjust } from '@/lib/offline/operations';
+import { adjustBranchInventory } from '@/lib/db/branch-inventory';
+import { newDocId } from '@/lib/offline/outbox';
 import { margin, money, percent } from '@/lib/format';
 import { MAX_GALLERY, type Product, type SizeInput, type SizeKind } from '@/lib/types';
 import { useCategories } from '@/lib/db/categories';
@@ -68,6 +70,7 @@ const SIZE_PRESETS: Record<SizeKind, { label: string; sizes: string[] }[]> = {
 
 export function ProductForm({ open, onClose, product }: Props) {
   const actor = useActor();
+  const { canSeeProfit } = useAuth();
   const toast = useToast();
   const { categories } = useCategories();
   const [form, setForm] = useState<ProductInput>(EMPTY);
@@ -195,8 +198,23 @@ export function ProductForm({ open, onClose, product }: Props) {
         warning = (await updateProduct(product.id, input, image, imageRemoved, actor)).warning;
         // Quantities travel separately, as differences applied against the
         // server's live stock — see updateProduct for why.
-        const adjusted = await submitStockAdjust(product, form.sizes, form.costPrice, actor);
-        queuedStock = adjusted?.queued ?? false;
+        if ((actor.branchId ?? 'elobeid') === 'elobeid') {
+          const adjusted = await submitStockAdjust(product, form.sizes, form.costPrice, actor);
+          queuedStock = adjusted?.queued ?? false;
+        } else {
+          // New branches own their quantities in inventory/{branchId}__{productId};
+          // never send their size edits through the legacy products outbox.
+          const before = new Map(product.sizes.map((row) => [row.size, row.qty]));
+          const desired = new Map(form.sizes.filter((row) => row.size.trim()).map((row) => [row.size.trim(), row.qty]));
+          const allSizes = new Set([...before.keys(), ...desired.keys()]);
+          const moves = [...allSizes].flatMap((size) => {
+            const delta = (desired.get(size) ?? 0) - (before.get(size) ?? 0);
+            return delta === 0 ? [] : [{ size, delta, costPrice: form.costPrice, remove: desired.get(size) === 0 }];
+          });
+          if (moves.length) {
+            await adjustBranchInventory(actor.branchId!, product.id, newDocId('inventory'), actor.uid, moves);
+          }
+        }
       } else {
         warning = (await createProduct(input, image, actor)).warning;
       }
@@ -337,21 +355,23 @@ export function ProductForm({ open, onClose, product }: Props) {
             />
           </div>
 
-          <div>
-            <label className="label" htmlFor="p-cost">
-              سعر التكلفة *
-            </label>
-            <input
-              id="p-cost"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              className="field tnum text-num font-bold"
-              value={form.costPrice || ''}
-              onChange={(e) => patch({ costPrice: Number(e.target.value) || 0 })}
-              placeholder="0"
-            />
-          </div>
+          {canSeeProfit ? (
+            <div>
+              <label className="label" htmlFor="p-cost">
+                سعر التكلفة *
+              </label>
+              <input
+                id="p-cost"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                className="field tnum text-num font-bold"
+                value={form.costPrice || ''}
+                onChange={(e) => patch({ costPrice: Number(e.target.value) || 0 })}
+                placeholder="0"
+              />
+            </div>
+          ) : null}
 
           <div>
             <label className="label" htmlFor="p-sell">
@@ -364,12 +384,16 @@ export function ProductForm({ open, onClose, product }: Props) {
               min={0}
               className="field tnum text-num font-bold text-brand-500"
               value={form.sellPrice || ''}
+              disabled={actor.branchId !== 'elobeid'}
               onChange={(e) => patch({ sellPrice: Number(e.target.value) || 0 })}
               placeholder="0"
             />
+            {actor.branchId !== 'elobeid' ? (
+              <p className="mt-1 text-[0.72rem] text-fg-3">سعر بيع الفرع يحدده المالك من صفحة أسعار الفروع.</p>
+            ) : null}
           </div>
 
-          {form.sellPrice > 0 ? (
+          {canSeeProfit && form.sellPrice > 0 ? (
             <div className="surface-sunken flex items-center justify-between px-3.5 py-2.5 sm:col-span-2">
               <span className="text-[0.8rem] font-bold text-fg-2">ربح القطعة الواحدة</span>
               <span className="flex items-baseline gap-2">

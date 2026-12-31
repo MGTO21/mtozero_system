@@ -24,7 +24,7 @@ import {
 } from '@/lib/db/sales';
 import { applyReceive, prepareReceiveLines, type ReceiveLine } from '@/lib/db/shipments';
 import { adjustmentLines, applyAdjust, applyCount, countLines, type CountDraft } from '@/lib/db/stocktake';
-import type { Product, Sale, SaleItem, Shipment } from '@/lib/types';
+import type { BranchId, Product, Sale, SaleItem, Shipment } from '@/lib/types';
 import {
   enqueue,
   newDocId,
@@ -37,7 +37,7 @@ import {
 } from './outbox';
 import { isNetworkError, probablyOnline, withTimeout } from './write';
 
-type Actor = { uid: string; name: string };
+type Actor = { uid: string; name: string; branchId: BranchId };
 
 /** What every submit tells the screen: did it reach the server, or is it waiting. */
 export interface Submitted {
@@ -54,6 +54,7 @@ export interface Submitted {
  */
 async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingStock | void> {
   const options = { id: entry.id, at: entry.at, replay };
+  const actor: Actor = { ...entry.actor, branchId: entry.branchId };
   const op = entry.op;
 
   switch (op.kind) {
@@ -63,12 +64,13 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
       const customer = op.customerPhone.trim()
         ? await ensureCustomer(
             { name: op.customerName, phone: op.customerPhone, referredByCode: op.referredByCode },
-            entry.actor,
+            { ...entry.actor, branchId: entry.branchId },
           )
         : null;
 
       const input: SaleInput = {
         lines: op.lines,
+        reservationId: op.reservationId,
         customerName: op.customerName,
         customerPhone: op.customerPhone,
         customerId: customer?.id ?? null,
@@ -79,26 +81,29 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
         channel: op.channel,
         note: op.note,
       };
-      const result = await recordSale(input, entry.actor, options);
+      const result = await recordSale(input, actor, options);
 
       // Best-effort and itself idempotent: a missing reward can be re-granted,
       // a failed sale cannot.
       if (customer) {
-        void awardReferralIfDue(customer.id, entry.id, op.referralReward, entry.actor).catch(() => undefined);
+        void awardReferralIfDue(customer.id, entry.id, op.referralReward, actor).catch(() => undefined);
       }
       return result.remaining;
     }
     case 'payment':
-      return recordPayment(op.saleId, op.amount, entry.actor, options);
+      return recordPayment(op.saleId, op.amount, actor, options);
     case 'return':
-      return recordReturn(op.saleId, op.itemIndex, op.qty, op.reason, entry.actor, options);
+      return recordReturn(op.saleId, op.itemIndex, op.qty, op.reason, actor, options);
     case 'receive':
-      await applyReceive(entry.id, op, entry.actor);
+      await applyReceive(entry.id, op, actor);
       return;
     case 'count':
-      return applyCount(entry.id, op, entry.actor, entry.at);
+      return applyCount(entry.id, op, actor, entry.at);
     case 'adjust':
-      return applyAdjust(entry.id, op, entry.actor);
+      if (entry.branchId !== 'elobeid') {
+        throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+      }
+      return applyAdjust(entry.id, op, actor);
   }
 }
 
@@ -114,7 +119,20 @@ async function submit(
   id: string,
   actor: Actor,
 ): Promise<Submitted & { remaining?: RemainingStock }> {
-  const entry: OutboxEntry = { id, at: Date.now(), actor, op, state: 'pending', attempts: 0 };
+  // These legacy operations still mutate the shared products collection. Reject
+  // them before either an online write or an offline enqueue for a new branch.
+  if (actor.branchId !== 'elobeid') {
+    if (op.kind === 'receive') {
+      throw new AppError('استلام الشحنات لهذا الفرع غير مفعّل بعد. مسار الاستلام الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+    }
+    if (op.kind === 'count') {
+      throw new AppError('الجرد لهذا الفرع غير مفعّل بعد. مسار الجرد الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+    }
+    if (op.kind === 'adjust') {
+      throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
+    }
+  }
+  const entry: OutboxEntry = { id, branchId: actor.branchId, at: Date.now(), actor, op, state: 'pending', attempts: 0 };
 
   if (!probablyOnline()) {
     enqueue(entry);
@@ -129,7 +147,7 @@ async function submit(
     // The attempt may still land server-side after we gave up on it; the
     // replay will then find the document and do nothing.
     enqueue(entry);
-    void syncOutbox(actor.uid);
+    void syncOutbox(actor.uid, actor.branchId);
     return { id, queued: true };
   }
 }
@@ -137,6 +155,7 @@ async function submit(
 /* ---------- what the screens call ---------- */
 
 export interface SaleSubmission {
+  reservationId?: string;
   cart: CartLine[];
   customerName: string;
   customerPhone: string;
@@ -198,6 +217,7 @@ export async function submitSale(input: SaleSubmission, actor: Actor) {
 
   const op: SaleOp = {
     kind: 'sale',
+    reservationId: input.reservationId,
     lines,
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
@@ -291,38 +311,55 @@ export function submitStockAdjust(
 /* ---------- draining the queue ---------- */
 
 let draining: Promise<void> | null = null;
+// Keep sync requests that arrive while another branch is draining. A single
+// sequential worker is intentional: legacy stock writes still share products.
+const requestedSync = new Map<string, { uid: string; branchId: BranchId }>();
 
 /**
- * Sends everything this user queued, oldest first. Stops at the first network
- * failure — the rest would fail the same way — but steps past business
- * refusals, which are parked for review so they never block the sales behind them.
+ * Sends queued work oldest-first for each requested user/branch context.
+ * Contexts are drained sequentially so two branches never race through the
+ * still-shared legacy products collection.
  */
-export function syncOutbox(uid: string): Promise<void> {
+export function syncOutbox(uid: string, branchId: BranchId = 'elobeid'): Promise<void> {
+  requestedSync.set(`${uid}|${branchId}`, { uid, branchId });
   if (draining) return draining;
+
   draining = (async () => {
     try {
-      if (!probablyOnline()) return;
-      // Plain writes made offline (a new product, a customer) must reach the
-      // server before the operations that reference them.
-      await withTimeout(waitForPendingWrites(db()), 15000).catch(() => undefined);
+      while (requestedSync.size > 0) {
+        const [key, context] = requestedSync.entries().next().value as [
+          string,
+          { uid: string; branchId: BranchId },
+        ];
+        requestedSync.delete(key);
+        if (!probablyOnline()) continue;
 
-      for (const entry of outboxEntries()) {
-        // The rules only let a user write records in their own name, so another
-        // person's queued work waits for them to sign in on this device.
-        if (entry.state !== 'pending' || entry.actor.uid !== uid) continue;
-        try {
-          await withTimeout(execute(entry, true), 25000);
-          removeEntry(entry.id);
-        } catch (err) {
-          if (isNetworkError(err)) {
-            updateEntry(entry.id, { attempts: entry.attempts + 1 });
-            break;
+        // Plain writes made offline (a new product, a customer) must reach the
+        // server before the operations that reference them.
+        await withTimeout(waitForPendingWrites(db()), 15000).catch(() => undefined);
+
+        for (const entry of outboxEntries()) {
+          // The rules only let a user write records in their own name, so another
+          // person's queued work waits for them to sign in on this device.
+          if (
+            entry.state !== 'pending' ||
+            entry.actor.uid !== context.uid ||
+            entry.branchId !== context.branchId
+          ) continue;
+          try {
+            await withTimeout(execute(entry, true), 25000);
+            removeEntry(entry.id);
+          } catch (err) {
+            if (isNetworkError(err)) {
+              updateEntry(entry.id, { attempts: entry.attempts + 1 });
+              break;
+            }
+            const message = errorMessage(err, 'رفض الخادم العملية.');
+            updateEntry(entry.id, { state: 'conflict', error: message, attempts: entry.attempts + 1 });
+            // The owner reads the activity log on their own phone; this is how a
+            // problem on the seller's device reaches them.
+            await logActivity(entry.actor, 'sync_conflict', `${describe(entry)} — ${message}`);
           }
-          const message = errorMessage(err, 'رفض الخادم العملية.');
-          updateEntry(entry.id, { state: 'conflict', error: message, attempts: entry.attempts + 1 });
-          // The owner reads the activity log on their own phone; this is how a
-          // problem on the seller's device reaches them.
-          await logActivity(entry.actor, 'sync_conflict', `${describe(entry)} — ${message}`);
         }
       }
     } finally {
@@ -333,9 +370,11 @@ export function syncOutbox(uid: string): Promise<void> {
 }
 
 /** Puts a parked operation back in line, for after the cause was fixed. */
-export function retryEntry(id: string, uid: string) {
+export function retryEntry(id: string, uid: string, branchId: BranchId = 'elobeid') {
+  const entry = outboxEntries().find((item) => item.id === id);
+  if (!entry || entry.actor.uid !== uid || entry.branchId !== branchId) return Promise.resolve();
   updateEntry(id, { state: 'pending', error: undefined });
-  return syncOutbox(uid);
+  return syncOutbox(uid, branchId);
 }
 
 /** Drops a parked operation for good. Recorded, because goods or cash may have moved. */

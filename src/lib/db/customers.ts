@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   orderBy,
+  or,
   query,
   runTransaction,
   serverTimestamp,
@@ -16,6 +17,7 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { whatsappNumber } from '@/lib/format';
 import { settle } from '@/lib/offline/write';
@@ -27,6 +29,7 @@ import { publishCard } from './promos';
 export function mapCustomer(id: string, raw: Record<string, unknown>): Customer {
   return {
     id,
+    branchId: (raw.branchId as Customer['branchId']) ?? 'elobeid',
     name: String(raw.name ?? 'عميل'),
     phone: String(raw.phone ?? ''),
     note: (raw.note as string) || undefined,
@@ -44,9 +47,17 @@ export function mapCustomer(id: string, raw: Record<string, unknown>): Customer 
 }
 
 export function useCustomers() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Customer>(
-    () => query(collection(db(), COL.customers), orderBy('lastPurchaseAt', 'desc')),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.customers),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('lastPurchaseAt', 'desc'),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapCustomer,
   );
 }
@@ -56,8 +67,10 @@ export function mapReferral(id: string, raw: Record<string, unknown>): Referral 
     id,
     referrerId: String(raw.referrerId ?? ''),
     referrerName: String(raw.referrerName ?? ''),
+    referrerBranchId: (raw.referrerBranchId as Referral['referrerBranchId']) ?? 'elobeid',
     referredId: String(raw.referredId ?? ''),
     referredName: String(raw.referredName ?? ''),
+    referredBranchId: (raw.referredBranchId as Referral['referredBranchId']) ?? 'elobeid',
     saleId: String(raw.saleId ?? ''),
     reward: Number(raw.reward ?? 0),
     createdAt: (raw.createdAt as Timestamp) ?? null,
@@ -65,9 +78,23 @@ export function mapReferral(id: string, raw: Record<string, unknown>): Referral 
 }
 
 export function useReferrals() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Referral>(
-    () => query(collection(db(), COL.referrals), orderBy('createdAt', 'desc')),
-    [],
+    () => {
+      if (!profile) return null;
+      return scopedBranch
+        ? query(
+            collection(db(), COL.referrals),
+            or(
+              where('referrerBranchId', '==', scopedBranch),
+              where('referredBranchId', '==', scopedBranch),
+            ),
+            orderBy('createdAt', 'desc'),
+          )
+        : query(collection(db(), COL.referrals), orderBy('createdAt', 'desc'));
+    },
+    [profile?.uid, isOwner, scopedBranch],
     mapReferral,
   );
 }
@@ -76,25 +103,41 @@ export function useReferrals() {
  * Short, speakable code the customer can pass to a friend. Built from the name so
  * it is recognisable, with digits from the phone so it stays unique per person.
  */
-export function makeReferralCode(name: string, phone: string): string {
+export function makeReferralCode(
+  name: string,
+  phone: string,
+  branchId: Customer['branchId'] = 'elobeid',
+): string {
   const letters =
     name
       .replace(/[^\p{L}\p{N}]/gu, '')
       .slice(0, 4)
       .toUpperCase() || 'MTO';
   const digits = phone.replace(/\D/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
-  return `${letters}${digits}`;
+  if (branchId === 'elobeid') return `${letters}${digits}`;
+  const branchTag = branchId.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || 'BR';
+  return `${letters.slice(0, 2)}${branchTag}${digits}`;
 }
 
-/** Phone is the identity key — one person, one record, however they were typed in. */
-export async function findCustomerByPhone(phone: string): Promise<Customer | null> {
+/**
+ * Customer identity is scoped to a home branch. Read all matches for the phone
+ * so legacy documents without branchId still map to El Obeid before filtering.
+ */
+export async function findCustomerByPhone(
+  phone: string,
+  branchId: Customer['branchId'],
+): Promise<Customer | null> {
   const normalized = whatsappNumber(phone);
   if (!normalized) return null;
   const snap = await getDocs(
-    query(collection(db(), COL.customers), where('phone', '==', normalized), limit(1)),
+    query(
+      collection(db(), COL.customers),
+      where('phone', '==', normalized),
+      ...(branchId !== 'elobeid' ? [where('branchId', '==', branchId)] : []),
+    ),
   );
-  const first = snap.docs[0];
-  return first ? mapCustomer(first.id, first.data()) : null;
+  const match = snap.docs.find((item) => mapCustomer(item.id, item.data()).branchId === branchId);
+  return match ? mapCustomer(match.id, match.data()) : null;
 }
 
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
@@ -113,12 +156,12 @@ export async function findCustomerByCode(code: string): Promise<Customer | null>
  */
 export async function ensureCustomer(
   input: { name: string; phone: string; referredByCode?: string },
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: Customer['branchId'] },
 ): Promise<Customer | null> {
   const normalized = whatsappNumber(input.phone);
   if (!normalized) return null;
 
-  const existing = await findCustomerByPhone(normalized);
+  const existing = await findCustomerByPhone(normalized, actor.branchId);
   if (existing) {
     // Keep the newest spelling of the name without touching money fields.
     if (input.name.trim() && input.name.trim() !== existing.name) {
@@ -136,11 +179,12 @@ export async function ensureCustomer(
   }
 
   const created = doc(collection(db(), COL.customers));
-  const referralCode = makeReferralCode(name, normalized);
+  const referralCode = makeReferralCode(name, normalized, actor.branchId);
   // The card goes out separately and best-effort: if it cannot be written, the
   // customer must still be created and the sale must still go through.
   const batch = writeBatch(db());
   batch.set(created, {
+    branchId: actor.branchId,
     name,
     phone: normalized,
     note: null,
@@ -156,13 +200,14 @@ export async function ensureCustomer(
     createdAt: serverTimestamp(),
   });
   await settle(batch.commit());
-  publishCard(normalized, { name, referralCode, creditBalance: 0, creditEarned: 0, referralCount: 0 });
+  publishCard(normalized, { name, referralCode, creditBalance: 0, creditEarned: 0, referralCount: 0 }, actor.branchId);
 
   await logActivity(actor, 'edited_user', `أضاف العميل "${name}" (${normalized})`);
   return mapCustomer(created.id, {
+    branchId: actor.branchId,
     name,
     phone: normalized,
-    referralCode: makeReferralCode(name, normalized),
+    referralCode: makeReferralCode(name, normalized, actor.branchId),
     referredBy: referredBy?.id ?? null,
     referredByName: referredBy?.name ?? null,
   });
@@ -218,25 +263,30 @@ export async function awardReferralIfDue(
       creditBalance: referrer.creditBalance + reward,
       creditEarned: referrer.creditEarned + reward,
       referralCount: referrer.referralCount + 1,
+      // Rules use this marker to require a matching new referral document in
+      // the same transaction before accepting a cross-branch wallet mutation.
+      lastReferralSaleId: saleId,
     };
     tx.update(referrerRef, next);
 
     tx.set(referralRef, {
       referrerId: referrer.id,
       referrerName: referrer.name,
+      referrerBranchId: referrer.branchId,
       referredId: customer.id,
       referredName: customer.name,
+      referredBranchId: customer.branchId,
       saleId,
       reward,
       createdAt: serverTimestamp(),
     });
 
-    return { referrer: referrer.name, referred: customer.name, card: { phone: referrer.phone, fields: { ...referrer, ...next } } };
+    return { referrer: referrer.name, referred: customer.name, card: { phone: referrer.phone, branchId: referrer.branchId, fields: { ...referrer, ...next } } };
   });
 
   if (result) {
     // The referrer sees the reward on their card — best-effort, outside the transaction.
-    publishCard(result.card.phone, result.card.fields);
+    publishCard(result.card.phone, result.card.fields, result.card.branchId);
     await logActivity(
       actor,
       'awarded_referral',

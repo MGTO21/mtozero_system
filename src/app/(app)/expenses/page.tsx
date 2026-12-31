@@ -20,18 +20,23 @@ export default function ExpensesPage() {
   const { range, picker } = useDateRange('month');
   const { data: expenses, loading, error } = useExpensesBetween(range.from, range.to);
   const actor = useActor();
-  const { isOwner } = useAuth();
+  const { isOwner, profile } = useAuth();
+  const branchId = profile?.branchId ?? 'elobeid';
+  const visibleExpenses = useMemo(
+    () => expenses.filter((expense) => isOwner || expense.branchId === branchId),
+    [expenses, isOwner, branchId],
+  );
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const [open, setOpen] = useState(false);
 
-  const total = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const total = visibleExpenses.reduce((sum, e) => sum + e.amount, 0);
 
   const byCategory = useMemo(() => {
     const map = new Map<string, number>();
-    for (const e of expenses) map.set(e.category, (map.get(e.category) ?? 0) + e.amount);
+    for (const e of visibleExpenses) map.set(e.category, (map.get(e.category) ?? 0) + e.amount);
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [expenses]);
+  }, [visibleExpenses]);
 
   async function remove(expense: Expense) {
     await confirm({
@@ -69,7 +74,7 @@ export default function ExpensesPage() {
 
       {loading ? (
         <SkeletonRows count={4} />
-      ) : expenses.length === 0 ? (
+      ) : visibleExpenses.length === 0 ? (
         <div className="surface">
           <EmptyState
             icon={<IconWallet className="h-7 w-7" />}
@@ -87,7 +92,7 @@ export default function ExpensesPage() {
           <div className="surface mb-3 px-4 py-3.5">
             <div className="flex items-center justify-between">
               <span className="text-[0.82rem] font-bold text-fg-2">
-                إجمالي المصروفات ({num(expenses.length)})
+                إجمالي المصروفات ({num(visibleExpenses.length)})
               </span>
               <span className="tnum font-display text-num-lg font-black text-bad">{money(total)}</span>
             </div>
@@ -108,7 +113,7 @@ export default function ExpensesPage() {
                 downloadCsv(
                   `mtozero-expenses-${stamp(range.from)}_${stamp(range.to)}`,
                   ['التاريخ', 'العنوان', 'الفئة', 'المبلغ', 'أضافه'],
-                  expenses.map((e) => [formatDate(e.date), e.title, e.category, e.amount, e.addedByName]),
+                  visibleExpenses.map((e) => [formatDate(e.date), e.title, e.category, e.amount, e.addedByName]),
                 );
                 toast.success('تم تصدير المصروفات');
               }}
@@ -120,7 +125,7 @@ export default function ExpensesPage() {
           </div>
 
           <ul className="space-y-2">
-            {expenses.map((e) => (
+            {visibleExpenses.map((e) => (
               <li key={e.id} className="surface flex items-center gap-3 p-3.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[0.95rem] font-bold">{e.title}</p>

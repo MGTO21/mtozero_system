@@ -10,15 +10,35 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
 import { createEmployee, updateUser, useUsers } from '@/lib/db/users';
+import { initializeBranches, setBranchManager, useBranches } from '@/lib/db/branches';
 import { formatDate } from '@/lib/format';
-import { ROLE_LABEL, type AppUser, type Role } from '@/lib/types';
+import { ROLE_LABEL, type AppUser, type BranchId, type Role } from '@/lib/types';
 
 export default function TeamPage() {
   const { data: users, loading, error } = useUsers();
+  const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
   const { profile } = useAuth();
   const actor = useActor();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+
+  async function setupBranches() {
+    try {
+      await initializeBranches({ uid: actor.uid });
+      toast.success('تم تجهيز سجلات الفرعين');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
+
+  async function assignManager(branchId: BranchId, managerUid: string) {
+    try {
+      await setBranchManager({ uid: actor.uid, role: profile?.role ?? 'employee' }, branchId, managerUid || null);
+      toast.success('تم تحديث مدير الفرع');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  }
 
   async function toggle(user: AppUser, patch: Partial<AppUser>) {
     try {
@@ -40,6 +60,36 @@ export default function TeamPage() {
           </Button>
         }
       />
+
+      <section className="surface mb-4 p-3.5">
+        <h2 className="text-[0.95rem] font-extrabold">مديرو الفروع</h2>
+        <p className="mt-1 text-[0.76rem] leading-relaxed text-fg-3">
+          مدير الفرع المستقبِل يستطيع اعتماد طلبات التحويل الواردة إليه، والمالك يستطيع الاعتماد أيضاً.
+        </p>
+        {branchesError ? <ErrorBlock message={branchesError} /> : null}
+        {branchesLoading ? <SkeletonRows count={2} /> : branches.length === 0 ? (
+          <div className="mt-3">
+            <p className="text-[0.78rem] text-fg-3">لم تُنشأ سجلات الفروع بعد.</p>
+            <Button size="sm" variant="secondary" onClick={() => void setupBranches()}>تهيئة فرعي الأبيض وأم درمان</Button>
+          </div>
+        ) : branches.map((branch) => {
+          const eligible = users.filter((user) => user.role === 'employee' && user.isActive && user.branchId === branch.id);
+          return (
+            <label key={branch.id} className="mt-3 flex flex-wrap items-center gap-2 text-[0.82rem] font-bold">
+              <span className="min-w-24">{branch.name}</span>
+              <select
+                className="field !h-9 min-w-0 flex-1 !py-1 text-[0.8rem]"
+                value={branch.managerUid ?? ''}
+                onChange={(event) => void assignManager(branch.id, event.target.value)}
+                aria-label={`مدير ${branch.name}`}
+              >
+                <option value="">بدون مدير محدد</option>
+                {eligible.map((user) => <option key={user.uid} value={user.uid}>{user.name}</option>)}
+              </select>
+            </label>
+          );
+        })}
+      </section>
 
       {error ? <ErrorBlock message={error} /> : null}
 
@@ -73,7 +123,24 @@ export default function TeamPage() {
                   </span>
                 </div>
 
+                <div className="mt-2 text-[0.76rem] font-semibold text-fg-3">{u.role === 'owner' ? 'إدارة مركزية' : `الفرع: ${u.branchId === 'omdurman' ? 'أم درمان' : 'الأبيض'}`}</div>
+
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 ">
+                  {u.role === 'employee' ? (
+                    <label className="inline-flex items-center gap-2 text-[0.8rem] font-bold">
+                      <span>الفرع</span>
+                      <select
+                        className="field !h-9 !w-auto !py-1 text-[0.78rem]"
+                        value={u.branchId === 'omdurman' ? 'omdurman' : 'elobeid'}
+                        onChange={(e) => void toggle(u, { branchId: e.target.value as BranchId })}
+                        disabled={isSelf}
+                        aria-label={`فرع ${u.name}`}
+                      >
+                        <option value="elobeid">الأبيض</option>
+                        <option value="omdurman">أم درمان</option>
+                      </select>
+                    </label>
+                  ) : null}
                   {u.role === 'employee' ? (
                     <Toggle
                       label="يرى الأرباح"
@@ -159,13 +226,14 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>('employee');
+  const [branchId, setBranchId] = useState<BranchId>('elobeid');
   const [canSeeProfit, setCanSeeProfit] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function save() {
     setBusy(true);
     try {
-      await createEmployee({ name, email, password, phone, role, canSeeProfit }, actor);
+      await createEmployee({ name, email, password, phone, role, canSeeProfit, branchId }, actor);
       toast.success('تم إنشاء الحساب');
       setName('');
       setEmail('');
@@ -263,7 +331,16 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
         </div>
 
         {role === 'employee' ? (
-          <Toggle label="يسمح له برؤية الأرباح" checked={canSeeProfit} onChange={setCanSeeProfit} />
+          <>
+            <div>
+              <label className="label" htmlFor="u-branch">الفرع التابع له</label>
+              <select id="u-branch" className="field" value={branchId} onChange={(e) => setBranchId(e.target.value as BranchId)}>
+                <option value="elobeid">الأبيض</option>
+                <option value="omdurman">أم درمان</option>
+              </select>
+            </div>
+            <Toggle label="يسمح له برؤية الأرباح" checked={canSeeProfit} onChange={setCanSeeProfit} />
+          </>
         ) : null}
       </div>
     </Sheet>

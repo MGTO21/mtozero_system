@@ -1,0 +1,9 @@
+{
+  "schedules": {
+    "website-reservation-expiry": {
+      "path": "/api/store/reservations/expire",
+      "schedule": "*/15 * * * *",
+      "requestMethod": "GET"
+    }
+  }
+}

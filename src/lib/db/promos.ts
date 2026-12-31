@@ -180,8 +180,8 @@ export function mapCard(raw: Record<string, unknown>): CustomerCard {
 
 /**
  * The fields a customer may see about themselves. First name only — the card
- * is readable by anyone who knows the phone number, so it carries nothing a
- * stranger could misuse: no surname, no phone, no purchases, no debts.
+ * is readable by anyone who knows the phone and branch, so it carries nothing
+ * a stranger could misuse: no surname, no phone, no purchases, no debts.
  */
 export function cardFields(customer: {
   name: string;
@@ -207,17 +207,27 @@ export function cardFields(customer: {
  * never cost the shop a sale, a new customer or a referral reward. A stale card
  * is corrected by the next write or by "publish all cards".
  */
-export function publishCard(phone: string, customer: Parameters<typeof cardFields>[0]): void {
+function cardDocumentId(phone: string, branchId: Customer['branchId']): string {
+  // Keep legacy El Obeid cards addressable by phone; other branches get their
+  // own public wallet document so the same phone can be a separate customer.
+  return branchId === 'elobeid' ? phone : `${branchId}__${phone}`;
+}
+
+export function publishCard(
+  phone: string,
+  customer: Parameters<typeof cardFields>[0],
+  branchId: Customer['branchId'] = 'elobeid',
+): void {
   if (!phone) return;
   try {
-    void setDoc(doc(db(), COL.cards, phone), cardFields(customer)).catch(() => undefined);
+    void setDoc(doc(db(), COL.cards, cardDocumentId(phone, branchId)), cardFields(customer)).catch(() => undefined);
   } catch {
     // Silent on purpose — see above.
   }
 }
 
-export async function getCard(phone: string): Promise<CustomerCard | null> {
-  const snap = await getDoc(doc(db(), COL.cards, phone));
+export async function getCard(phone: string, branchId: Customer['branchId'] = 'elobeid'): Promise<CustomerCard | null> {
+  const snap = await getDoc(doc(db(), COL.cards, cardDocumentId(phone, branchId)));
   return snap.exists() ? mapCard(snap.data()) : null;
 }
 
@@ -228,9 +238,34 @@ export async function getCard(phone: string): Promise<CustomerCard | null> {
  */
 export async function publishAllCards(customers: Customer[]): Promise<number> {
   const withPhone = customers.filter((c) => c.phone);
-  for (let i = 0; i < withPhone.length; i += 400) {
+  const elobeidPhones = new Set(withPhone.filter((c) => c.branchId === 'elobeid').map((c) => c.phone));
+
+  // Re-key old non-El Obeid phone-only cards. Delete the legacy key only when
+  // no El Obeid customer shares that phone; in that case it must remain the
+  // El Obeid card while the other branch gets its prefixed document.
+  const legacyKeysToDelete = new Set(
+    withPhone
+      .filter((c) => c.branchId !== 'elobeid' && !elobeidPhones.has(c.phone))
+      .map((c) => c.phone),
+  );
+
+  // Keep each batch safely below Firestore's 500-write limit even when every
+  // row also needs its old phone-only key deleted.
+  for (let i = 0; i < withPhone.length; i += 200) {
+    const chunk = withPhone.slice(i, i + 200);
     const batch = writeBatch(db());
-    for (const c of withPhone.slice(i, i + 400)) batch.set(doc(db(), COL.cards, c.phone), cardFields(c));
+    const deletedInBatch = new Set<string>();
+    for (const customer of chunk) {
+      batch.set(doc(db(), COL.cards, cardDocumentId(customer.phone, customer.branchId)), cardFields(customer));
+      if (
+        customer.branchId !== 'elobeid'
+        && legacyKeysToDelete.has(customer.phone)
+        && !deletedInBatch.has(customer.phone)
+      ) {
+        batch.delete(doc(db(), COL.cards, customer.phone));
+        deletedInBatch.add(customer.phone);
+      }
+    }
     await settle(batch.commit(), 15000);
   }
   return withPhone.length;
@@ -305,6 +340,6 @@ export async function grantCredit(
     };
   });
 
-  publishCard(customer.phone, next.card);
+  publishCard(customer.phone, next.card, customer.branchId);
   await logActivity(actor, 'granted_credit', `أهدى ${customer.name} رصيد ${value} ج — ${reason.trim()} (الرصيد الآن ${next.balance} ج)`);
 }

@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBranches } from '@/lib/db/branches';
 import { IconAlert, IconOffline, IconQueue, IconSync } from '@/components/ui/Icons';
 import { useOnlineStatus } from '@/lib/hooks/useFirestore';
 import { useOutbox, type OutboxEntry } from '@/lib/offline/outbox';
 import { syncOutbox } from '@/lib/offline/operations';
+import type { BranchId } from '@/lib/types';
 
 export interface QueueSummary {
   /** This user's operations waiting for a connection. */
@@ -34,10 +36,15 @@ export function useQueueSummary(uid: string | undefined): QueueSummary {
  * on a slow timer while anything is waiting — `navigator.onLine` is optimistic,
  * a phone on a weak tower says "online" and still cannot reach anything.
  */
-export function useSyncDriver(uid: string | undefined, pendingCount: number) {
+export function useSyncDriver(uid: string | undefined, branchId: BranchId | null | undefined, pendingCount: number) {
+  const { data: branches } = useBranches();
+  const branchIds = useMemo(
+    () => branchId === null ? branches.filter((branch) => branch.isActive).map((branch) => branch.id) : branchId ? [branchId] : [],
+    [branchId, branches],
+  );
   useEffect(() => {
-    if (!uid) return;
-    const kick = () => void syncOutbox(uid);
+    if (!uid || branchIds.length === 0) return;
+    const kick = () => branchIds.forEach((id) => void syncOutbox(uid, id));
     kick();
     const onVisible = () => {
       if (document.visibilityState === 'visible') kick();
@@ -48,13 +55,13 @@ export function useSyncDriver(uid: string | undefined, pendingCount: number) {
       window.removeEventListener('online', kick);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [uid]);
+  }, [uid, branchIds]);
 
   useEffect(() => {
-    if (!uid || pendingCount === 0) return;
-    const timer = window.setInterval(() => void syncOutbox(uid), 20000);
+    if (!uid || branchIds.length === 0 || pendingCount === 0) return;
+    const timer = window.setInterval(() => branchIds.forEach((id) => void syncOutbox(uid, id)), 20000);
     return () => window.clearInterval(timer);
-  }, [uid, pendingCount]);
+  }, [uid, branchIds, pendingCount]);
 }
 
 /**

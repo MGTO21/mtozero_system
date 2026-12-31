@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
 import { useConfirm } from '@/components/ui/Confirm';
@@ -11,6 +11,7 @@ import { IconAlert, IconBag, IconBell, IconPhone, IconWhatsApp } from '@/compone
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
+import { useBranchInventory, useBranchProducts } from '@/lib/db/branch-inventory';
 import { useProducts } from '@/lib/db/products';
 import { useSettings } from '@/lib/db/settings';
 import { deliverOrder, setOrderStatus, useOrders } from '@/lib/db/store';
@@ -36,7 +37,9 @@ const TONE: Record<OrderStatus, 'brand' | 'warn' | 'good' | 'muted'> = {
  * day's close and the customer list all update exactly as for a counter sale.
  */
 export default function OrdersPage() {
-  const { data: orders, loading, error } = useOrders();
+  const actor = useActor();
+  const { isOwner } = useAuth();
+  const { data: orders, loading, error } = useOrders(isOwner ? null : actor.branchId);
   const { data: products } = useProducts();
   const [filter, setFilter] = useState<Filter>('open');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -97,7 +100,7 @@ export default function OrdersPage() {
                     </span>
                   </p>
                   <p className="tnum truncate text-[0.8rem] font-semibold text-fg-3">
-                    {relativeTime(o.createdAt)} · {num(o.items.reduce((s, i) => s + i.qty, 0))} قطعة ·{' '}
+                    {relativeTime(o.createdAt)} · {o.branchId === 'omdurman' ? 'فرع أم درمان' : 'فرع الأبيض'} · {num(o.items.reduce((s, i) => s + i.qty, 0))} قطعة ·{' '}
                     {o.fulfilment === 'pickup' ? 'استلام من المحل' : o.customer.area || 'توصيل'}
                   </p>
                 </div>
@@ -118,26 +121,33 @@ export default function OrdersPage() {
 
 function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; products: Product[]; onClose: () => void }) {
   const actor = useActor();
+  const { isOwner } = useAuth();
   const toast = useToast();
   const { settings } = useSettings();
   const { confirm, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('المقاس ما متوفر');
+  const otherBranch = order && order.branchId && order.branchId !== 'elobeid' ? order.branchId : null;
+  const { data: branchStock } = useBranchInventory(otherBranch);
+  const { data: branchPrices } = useBranchProducts(otherBranch);
 
   if (!order) return null;
 
   /** Stock and price check against the shop as it is now. */
   const checks = order.items.map((item) => {
     const product = products.find((p) => p.id === item.productId);
-    const onHand = product?.sizes.find((s) => s.size === item.size)?.qty ?? 0;
+    // Other branches keep their own stock and prices; El Obeid's are on the product.
+    const sizes = otherBranch ? branchStock.find((row) => row.productId === item.productId)?.sizes : product?.sizes;
+    const price = otherBranch ? branchPrices.find((row) => row.productId === item.productId)?.sellPrice : product?.sellPrice;
+    const onHand = sizes?.find((s) => s.size === item.size)?.qty ?? 0;
     return {
       item,
       missing: !product,
       short: onHand < item.qty,
       onHand,
-      priceChanged: product ? product.sellPrice !== item.price : false,
-      currentPrice: product?.sellPrice ?? 0,
+      priceChanged: price !== undefined && price !== item.price,
+      currentPrice: price ?? 0,
     };
   });
   const problems = checks.filter((c) => c.missing || c.short);
@@ -172,7 +182,7 @@ function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; pr
       confirmLabel: 'سجّل التسليم',
       action: async () => {
         try {
-          const result = await deliverOrder(order, products, { status: payment, referralReward: settings.referralReward }, actor);
+          const result = await deliverOrder(order, products, { status: payment, referralReward: settings.referralReward }, actor, isOwner);
           toast.success(result.queued ? 'اتسجّل التسليم على الجهاز — يُرسل مع الشبكة' : 'اتسلّم واتسجّلت البيعة');
           onClose();
         } catch (err) {
@@ -199,7 +209,7 @@ function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; pr
   const closed = order.status === 'delivered' || order.status === 'cancelled';
 
   return (
-    <Sheet open onClose={onClose} tall title={`طلب ${order.number}`} subtitle={`${formatDateTime(order.createdAt)} · ${ORDER_STATUS_LABEL[order.status]}`}>
+    <Sheet open onClose={onClose} tall title={`طلب ${order.number}`} subtitle={`${order.branchId === 'omdurman' ? 'فرع أم درمان' : 'فرع الأبيض'} · ${formatDateTime(order.createdAt)} · ${ORDER_STATUS_LABEL[order.status]}`}>
       <section className="surface p-3.5">
         <p className="font-display text-[1.1rem] font-black">{order.customer.name}</p>
         <p dir="ltr" className="tnum text-right font-bold text-fg-2">

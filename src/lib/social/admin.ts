@@ -72,8 +72,11 @@ async function accessToken(account: ServiceAccount): Promise<string> {
 async function authed(path: string, init: RequestInit): Promise<Response> {
   const account = serviceAccount();
   if (!account) throw new Error('FIREBASE_SERVICE_ACCOUNT is not set');
-  const token = await accessToken(account);
-  const url = `https://firestore.googleapis.com/v1/projects/${account.project_id}/databases/(default)/documents${path}`;
+  const emulator = process.env.FIRESTORE_EMULATOR_HOST;
+  // The local emulator accepts 'owner' as an admin token; production never sets the host.
+  const token = emulator ? 'owner' : await accessToken(account);
+  const origin = emulator ? `http://${emulator}` : 'https://firestore.googleapis.com';
+  const url = `${origin}/v1/projects/${account.project_id}/databases/(default)/documents${path}`;
   return fetch(url, {
     ...init,
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -167,6 +170,38 @@ export async function createDocument(collection: string, id: string, data: Recor
   return 'created';
 }
 
+
+type FirestoreValue = {
+  stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean;
+  timestampValue?: string; nullValue?: null; arrayValue?: { values?: FirestoreValue[] };
+  mapValue?: { fields?: Record<string, FirestoreValue> };
+};
+
+function decodeValue(value: FirestoreValue): unknown {
+  if ('stringValue' in value) return value.stringValue;
+  if ('integerValue' in value) return Number(value.integerValue);
+  if ('doubleValue' in value) return value.doubleValue;
+  if ('booleanValue' in value) return value.booleanValue;
+  if ('timestampValue' in value) return value.timestampValue;
+  if ('nullValue' in value) return null;
+  if ('arrayValue' in value) return (value.arrayValue?.values ?? []).map(decodeValue);
+  if ('mapValue' in value) return decodeFields(value.mapValue?.fields ?? {});
+  return null;
+}
+
+function decodeFields(fields: Record<string, FirestoreValue>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decodeValue(value)]));
+}
+
+/** Reads the authoritative stored document after an idempotent create collision. */
+export async function readDocument(collection: string, id: string): Promise<Record<string, unknown> | null> {
+  const res = await authed(`/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`, { method: 'GET' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${collection} read failed: ${res.status}`);
+  const document = (await res.json()) as { fields?: Record<string, FirestoreValue> };
+  return decodeFields(document.fields ?? {});
+}
+
 /** Records a post that went out. Returns the new document id. */
 export async function recordPost(post: Omit<SocialPost, 'postedAtMs'>): Promise<string> {
   const res = await authed('/socialPosts', {
@@ -187,4 +222,64 @@ export async function recordPost(post: Omit<SocialPost, 'postedAtMs'>): Promise<
   if (!res.ok) throw new Error(`socialPosts write failed: ${res.status}`);
   const json = (await res.json()) as { name: string };
   return json.name.slice(json.name.lastIndexOf('/') + 1);
+}
+
+
+export interface TransactionDocument { path: string; data: Record<string, unknown> | null }
+export interface TransactionWrite { path: string; data: Record<string, unknown>; createOnly?: boolean; updateMask?: string[] }
+class Contention extends Error {}
+
+/** Firestore aborts one of two transactions that touch the same document; run it again. */
+export async function transactDocuments<T>(paths: string[], build: (docs: Map<string, TransactionDocument>) => { result: T; writes: TransactionWrite[] }): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await runTransactionOnce(paths, build);
+    } catch (err) {
+      if (!(err instanceof Contention) || attempt >= 5) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 150 + Math.random() * 150));
+    }
+  }
+}
+
+async function runTransactionOnce<T>(paths: string[], build: (docs: Map<string, TransactionDocument>) => { result: T; writes: TransactionWrite[] }): Promise<T> {
+  const account = serviceAccount();
+  if (!account) throw new Error('FIREBASE_SERVICE_ACCOUNT is not set');
+  const base = `projects/${account.project_id}/databases/(default)/documents`;
+  const begin = await authed(':beginTransaction', { method: 'POST', body: JSON.stringify({ options: { readWrite: {} } }) });
+  if (!begin.ok) throw new Error(`Firestore transaction begin failed: ${begin.status}`);
+  const { transaction } = await begin.json() as { transaction: string };
+  let committed = false;
+  try {
+    const read = await authed(':batchGet', { method: 'POST', body: JSON.stringify({ documents: paths.map((path) => `${base}/${path}`), transaction }) });
+    if (read.status === 409) throw new Contention('read aborted');
+    if (!read.ok) throw new Error(`Firestore transaction read failed: ${read.status}`);
+    const rows = await read.json() as Array<{ found?: { name: string; fields?: Record<string, FirestoreValue> } }>;
+    const docs = new Map<string, TransactionDocument>();
+    for (const path of paths) docs.set(path, { path, data: null });
+    for (const row of rows) {
+      if (!row.found) continue;
+      const name = row.found.name;
+      const path = name.slice(name.indexOf('/documents/') + '/documents/'.length);
+      docs.set(path, { path, data: decodeFields(row.found.fields ?? {}) });
+    }
+    const built = build(docs);
+    if (built.writes.length) {
+      const writes = built.writes.map((w) => ({ update: { name: `${base}/${w.path}`, fields: encodeFields(w.data) }, ...(w.updateMask ? { updateMask: { fieldPaths: w.updateMask } } : {}), ...(w.createOnly ? { currentDocument: { exists: false } } : {}) }));
+      const commit = await authed(':commit', { method: 'POST', body: JSON.stringify({ transaction, writes }) });
+      if (commit.status === 409) throw new Contention('commit aborted');
+      if (!commit.ok) throw new Error(`Firestore transaction commit failed: ${commit.status} ${(await commit.text()).slice(0, 180)}`);
+      committed = true;
+    }
+    return built.result;
+  } finally {
+    // A refused order must not keep the product locked until the server times it out.
+    if (!committed) await authed(':rollback', { method: 'POST', body: JSON.stringify({ transaction }) }).catch(() => undefined);
+  }
+}
+export async function queryAdminDocuments(collection: string, field: string, op: 'LESS_THAN_OR_EQUAL' | 'EQUAL', value: string | number, limit = 100): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  const encoded = typeof value === 'number' ? { integerValue: String(value) } : { stringValue: value };
+  const res = await authed(':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op, value: encoded } }, limit } }) });
+  if (!res.ok) throw new Error(`${collection} query failed: ${res.status}`);
+  const rows = await res.json() as Array<{ document?: { name: string; fields?: Record<string, FirestoreValue> } }>;
+  return rows.flatMap((row) => row.document ? [{ id: row.document.name.slice(row.document.name.lastIndexOf('/') + 1), data: decodeFields(row.document.fields ?? {}) }] : []);
 }

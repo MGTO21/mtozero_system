@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { useEffect, useMemo, useState } from 'react';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import { useOutbox } from '@/lib/offline/outbox';
 import {
@@ -23,6 +24,7 @@ import {
   pendingSales,
 } from '@/lib/offline/overlay';
 import type {
+  BranchId,
   Channel,
   ConsumedLot,
   DebtPayment,
@@ -32,9 +34,11 @@ import type {
   SaleItem,
   SaleReturn,
 } from '@/lib/types';
+import { elobeidStockPath, isStockMoved } from './stock-source';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
-import { normalizeStoredSizes } from './products';
+import { markApplied, normalizeStoredSizes } from './products';
+import { branchInventoryId, branchProductId } from './branch-inventory';
 import { mapPromo, publishCard } from './promos';
 import { whatsappNumber } from '@/lib/format';
 import {
@@ -124,6 +128,7 @@ export function mapSale(id: string, raw: Record<string, unknown>): Sale {
 
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     items,
     profit: Number(raw.profit ?? 0),
     customerName: (raw.customerName as string) || undefined,
@@ -145,6 +150,7 @@ export function mapSale(id: string, raw: Record<string, unknown>): Sale {
 function mapPayment(id: string, raw: Record<string, unknown>): DebtPayment {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     saleId: String(raw.saleId ?? ''),
     customerName: String(raw.customerName ?? ''),
     amount: Number(raw.amount ?? 0),
@@ -157,6 +163,7 @@ function mapPayment(id: string, raw: Record<string, unknown>): DebtPayment {
 export function mapReturn(id: string, raw: Record<string, unknown>): SaleReturn {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     saleId: String(raw.saleId ?? ''),
     productId: String(raw.productId ?? ''),
     productName: String(raw.productName ?? ''),
@@ -190,17 +197,22 @@ function mergeById<T extends { id: string; createdAt: Timestamp | null }>(server
 /* ---------- queries ---------- */
 
 export function useSalesBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  // Non-white branches have fully attributed new records. Keep El Obeid broad
+  // until its legacy documents have been backfilled with branchId.
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<Sale>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.sales),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapSale,
   );
   const outbox = useOutbox();
@@ -215,9 +227,17 @@ export function useSalesBetween(from: Date | null, to: Date | null) {
 
 /** Every sale still carrying a balance. Sorted client-side to avoid a composite index. */
 export function useOpenDebts() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<Sale>(
-    () => query(collection(db(), COL.sales), where('paymentStatus', 'in', ['debt', 'partial'])),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.sales),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          where('paymentStatus', 'in', ['debt', 'partial']),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapSale,
   );
   const outbox = useOutbox();
@@ -236,17 +256,20 @@ export function useOpenDebts() {
  * on an earlier day, so a daily close cannot be computed from sales alone.
  */
 export function usePaymentsBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<DebtPayment>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.payments),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapPayment,
   );
   const outbox = useOutbox();
@@ -265,17 +288,20 @@ export function usePaymentsBetween(from: Date | null, to: Date | null) {
  * invisible in both the day's sales and its debt repayments.
  */
 export function useReturnsBetween(from: Date | null, to: Date | null) {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   const state = useLiveQuery<SaleReturn>(
     () => {
-      if (!from || !to) return null;
+      if (!profile || !from || !to) return null;
       return query(
         collection(db(), COL.returns),
+        ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
         where('createdAt', '>=', Timestamp.fromDate(from)),
         where('createdAt', '<=', Timestamp.fromDate(to)),
         orderBy('createdAt', 'desc'),
       );
     },
-    [from?.getTime() ?? 0, to?.getTime() ?? 0],
+    [profile?.uid, isOwner, scopedBranch, from?.getTime() ?? 0, to?.getTime() ?? 0],
     mapReturn,
   );
   const outbox = useOutbox();
@@ -336,6 +362,7 @@ export interface SaleLine {
 }
 
 export interface SaleInput {
+  reservationId?: string;
   lines: SaleLine[];
   customerName?: string;
   customerPhone?: string;
@@ -429,7 +456,7 @@ export function validateSale(
  */
 export async function recordSale(
   input: SaleInput,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<{ saleId: string; remaining: RemainingStock; alreadyApplied: boolean }> {
   const lines = input.lines.map((l) => ({ ...l, qty: Math.floor(l.qty) }));
@@ -441,7 +468,7 @@ export async function recordSale(
   let total = 0;
   // A holder rather than a plain variable: TypeScript does not follow writes made
   // inside the transaction callback.
-  const pendingCard: { value: { phone: string; fields: Parameters<typeof publishCard>[1] } | null } = { value: null };
+  const pendingCard: { value: { phone: string; branchId: BranchId; fields: Parameters<typeof publishCard>[1] } | null } = { value: null };
 
   // Group by product so each document is read and written exactly once.
   const byProduct = new Map<string, SaleLine[]>();
@@ -450,17 +477,35 @@ export async function recordSale(
   }
 
   const productIds = [...byProduct.keys()];
+  if (input.channel === 'website' && !input.reservationId) throw new AppError('طلب الموقع يحتاج حجز مخزون صالحاً قبل تسجيل البيع.');
   const saleRef = doc(db(), COL.sales, options.id);
   const customerRef = input.customerId ? doc(db(), COL.customers, input.customerId) : null;
+  const reservationRef = input.reservationId ? doc(db(), 'websiteReservations', input.reservationId) : null;
 
   const result = await runTransaction(db(), async (tx) => {
     // Every read must precede every write in a Firestore transaction.
     const existing = await tx.get(saleRef);
     if (existing.exists()) return { left: {} as RemainingStock, alreadyApplied: true };
 
+    const reservationSnap = reservationRef ? await tx.get(reservationRef) : null;
+    const reservation = reservationSnap?.exists() ? reservationSnap.data() : null;
+    if (reservation && reservation.branchId !== actor.branchId) throw new AppError('حجز الطلب تابع لفرع آخر.');
+    if (reservation?.status === 'consumed') throw new AppError('الطلب دا اتسجّل ليه بيع قبل كدا.');
+    // No live hold (expired, or an order placed before holds existed): the sale
+    // may only take stock that no other order is holding.
+    const held = reservation?.status === 'active' ? reservation : null;
     const productSnaps = await Promise.all(
       productIds.map((id) => tx.get(doc(db(), COL.products, id))),
     );
+    // El Obeid products that have been moved keep their stock in inventory too.
+    const inventorySnaps = await Promise.all(productIds.map((id, i) => (
+      actor.branchId !== 'elobeid' || isStockMoved(productSnaps[i]!.data())
+        ? tx.get(doc(db(), COL.inventory, branchInventoryId(actor.branchId, id)))
+        : null
+    )));
+    const branchProductSnaps = actor.branchId === 'elobeid'
+      ? []
+      : await Promise.all(productIds.map((id) => tx.get(doc(db(), COL.branchProducts, branchProductId(actor.branchId, id)))));
     const customerSnap = customerRef ? await tx.get(customerRef) : null;
     const promoSnap = promoRef ? await tx.get(promoRef) : null;
 
@@ -476,6 +521,15 @@ export async function recordSale(
     const { credit, paid } = priced;
     total = priced.total;
 
+    // A customer wallet and purchase history belong to one home branch.
+    // Legacy customer documents without branchId are treated as El Obeid.
+    if (customerRef && customerSnap?.exists()) {
+      const customerBranch = (customerSnap.data().branchId as BranchId | undefined) ?? 'elobeid';
+      if (customerBranch !== actor.branchId) {
+        throw new AppError('هذا العميل تابع لفرع آخر. لا يمكن استخدام حسابه في هذا الفرع.');
+      }
+    }
+
     // Credit is validated inside the same transaction as the stock move, so a
     // failed sale can never leave a customer's balance reduced.
     if (credit > 0) {
@@ -486,7 +540,15 @@ export async function recordSale(
 
     const items: SaleItem[] = [];
     const left: RemainingStock = {};
-    const updates: { ref: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes> }[] = [];
+    const legacyUpdates: { ref: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes>; reservedBySize: Record<string, number> }[] = [];
+    const movedUpdates: { ref: ReturnType<typeof doc>; productRef: ReturnType<typeof doc>; sizes: ReturnType<typeof normalizeStoredSizes>; reservedBySize: Record<string, number> }[] = [];
+    const branchUpdates: {
+      ref: ReturnType<typeof doc>;
+      sizes: ReturnType<typeof normalizeStoredSizes>;
+      raw: Record<string, unknown>;
+      productId: string;
+      reservedBySize: Record<string, number>;
+    }[] = [];
 
     productSnaps.forEach((snap, i) => {
       const productId = productIds[i]!;
@@ -495,13 +557,52 @@ export async function recordSale(
 
       const data = snap.data();
       const productName = String(data.name ?? productLines[0]!.productName);
-      let sizes = normalizeStoredSizes(data);
+      const inventorySnap = inventorySnaps[i];
+      const moved = actor.branchId === 'elobeid' && isStockMoved(data);
+      const branchProductSnap = actor.branchId === 'elobeid' ? null : branchProductSnaps[i];
+      let branchInventoryData: Record<string, unknown> | null = null;
+      let branchListPrice: number | null = null;
+      let sizes: ReturnType<typeof normalizeStoredSizes>;
+      if (moved) {
+        if (!inventorySnap?.exists()) throw new AppError(`لا يوجد مخزون مسجل للمنتج "${productName}" في الأبيض.`);
+        branchInventoryData = inventorySnap.data();
+        sizes = normalizeStoredSizes(branchInventoryData);
+      } else if (actor.branchId === 'elobeid') {
+        sizes = normalizeStoredSizes(data);
+      } else {
+        if (!inventorySnap?.exists()) {
+          throw new AppError(`لا يوجد مخزون مسجل للمنتج "${productName}" في هذا الفرع.`);
+        }
+        if (!branchProductSnap?.exists() || branchProductSnap.data().isAvailable === false) {
+          throw new AppError(`المنتج "${productName}" غير متاح للبيع في هذا الفرع.`);
+        }
+        branchInventoryData = inventorySnap.data();
+        if (branchInventoryData.branchId !== actor.branchId || branchInventoryData.productId !== productId) {
+          throw new AppError('هوية مخزون الفرع غير متطابقة لهذا المنتج.');
+        }
+        const branchProductData = branchProductSnap.data();
+        if (branchProductData.branchId !== actor.branchId || branchProductData.productId !== productId) {
+          throw new AppError('هوية سعر الفرع غير متطابقة لهذا المنتج.');
+        }
+        branchListPrice = Number(branchProductData.sellPrice ?? 0);
+        if (!Number.isFinite(branchListPrice) || branchListPrice <= 0) {
+          throw new AppError(`لم يُحدد سعر بيع صالح للمنتج "${productName}" في هذا الفرع.`);
+        }
+        sizes = normalizeStoredSizes(branchInventoryData);
+      }
+      const currentReserved = { ...(((branchInventoryData ? branchInventoryData.reservedBySize : data.reservedBySize) as Record<string, number> | undefined) ?? {}) };
 
       for (const line of productLines) {
         const index = sizes.findIndex((s) => s.size === line.size);
         if (index === -1) throw new AppError(`المقاس ${line.size} غير موجود في "${productName}".`);
 
         const current = sizes[index]!.qty;
+        const reserved = Math.max(0, Number(currentReserved[line.size] ?? 0));
+        const ownReserved = held && Array.isArray(held.lines)
+          ? (held.lines as Record<string, unknown>[]).filter((held) => held.productId === productId && held.size === line.size).reduce((sum, held) => sum + Number(held.qty ?? 0), 0)
+          : 0;
+        if (held && ownReserved !== line.qty) throw new AppError('كمية الحجز لا تطابق كمية الطلب.');
+        if (current - reserved + ownReserved < line.qty) throw new AppError(`المتوفر من مقاس ${line.size} بعد الحجوزات أقل من الكمية المطلوبة.`);
         if (current === 0) throw new AppError(`المقاس ${line.size} من "${productName}" غير متوفر.`);
         if (current < line.qty)
           throw new AppError(`المتوفر من مقاس ${line.size} في "${productName}" هو ${current} فقط.`);
@@ -511,35 +612,81 @@ export async function recordSale(
         const { lots, taken } = consumeFifo(sizes[index]!, line.qty);
         sizes = sizes.map((s, j) => (j === index ? reconcileSize({ ...s, lots }) : s));
 
+        // A held order was priced by the server when it was placed; honour that price.
+        if (!held && branchListPrice !== null && line.sellPrice > branchListPrice) {
+          throw new AppError(`سعر بيع "${productName}" لا يمكن أن يتجاوز سعر الفرع (${branchListPrice} ج).`);
+        }
         items.push({
           productId,
           productName,
           size: line.size,
           qty: line.qty,
           sellPrice: line.sellPrice,
-          // Read inside the transaction, like the cost: the list price as it
-          // stood when the customer paid, not after a later price change.
-          listPrice: Math.max(line.sellPrice, Number(data.sellPrice ?? line.sellPrice)),
+          // The branch price is read in this transaction; El Obeid keeps its
+          // legacy central list price until its own inventory migration is done.
+          listPrice: branchListPrice ?? Math.max(line.sellPrice, Number(data.sellPrice ?? line.sellPrice)),
           costPrice: averageCost(taken),
           profit: line.sellPrice * line.qty - lotsCost(taken),
           lots: taken,
           returnedQty: 0,
         });
-        left[`${productId}|${line.size}`] = current - line.qty;
+        left[`${productId}|${line.size}`] = current - line.qty - Math.max(0, reserved - ownReserved);
       }
 
-      updates.push({ ref: snap.ref, sizes });
+      if (held) {
+        for (const line of productLines) currentReserved[line.size] = Math.max(0, Number(currentReserved[line.size] ?? 0) - line.qty);
+        for (const key of Object.keys(currentReserved)) if (currentReserved[key] === 0) delete currentReserved[key];
+      }
+      if (moved) {
+        movedUpdates.push({ ref: inventorySnap!.ref, productRef: snap.ref, sizes, reservedBySize: currentReserved });
+      } else if (actor.branchId === 'elobeid') {
+        legacyUpdates.push({ ref: snap.ref, sizes, reservedBySize: currentReserved });
+      } else {
+        branchUpdates.push({
+          ref: inventorySnap!.ref,
+          sizes,
+          raw: branchInventoryData!,
+          productId,
+          reservedBySize: currentReserved,
+        });
+      }
     });
 
-    for (const update of updates) {
+    for (const update of legacyUpdates) {
       tx.update(update.ref, {
         sizes: update.sizes,
+        reservedBySize: update.reservedBySize,
         lastSoldAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
+    for (const update of movedUpdates) {
+      tx.update(update.ref, { sizes: update.sizes, reservedBySize: update.reservedBySize, updatedAt: serverTimestamp() });
+      tx.update(update.productRef, { lastSoldAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    }
+    for (const update of branchUpdates) {
+      tx.update(update.ref, {
+        sizes: update.sizes,
+        reservedBySize: update.reservedBySize,
+        appliedOps: markApplied(update.raw, options.id),
+        updatedAt: serverTimestamp(),
+      });
+      const receiptId = encodeURIComponent(actor.branchId) + '__'
+        + encodeURIComponent(update.productId) + '__' + encodeURIComponent(options.id);
+      tx.set(doc(db(), COL.stockOperationReceipts, receiptId), {
+        branchId: actor.branchId,
+        productId: update.productId,
+        opId: options.id,
+        operationType: 'sale',
+        createdBy: actor.uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (held && reservationRef) tx.update(reservationRef, { status: 'consumed', consumedAt: serverTimestamp(), saleId: saleRef.id });
 
     tx.set(saleRef, {
+      branchId: actor.branchId,
       items,
       // Credit and discounts are a real cost to the shop, so they come out of profit too.
       profit: items.reduce((sum, it) => sum + it.profit, 0) - credit - priced.promo,
@@ -554,6 +701,7 @@ export async function recordSale(
       soldBy: actor.uid,
       soldByName: actor.name,
       channel: input.channel,
+      ...(input.reservationId ? { websiteOrderId: input.reservationId } : {}),
       note: input.note?.trim() || null,
       // A replayed sale is dated when it happened on the shop floor; the sync
       // time is kept beside it for the audit trail.
@@ -574,6 +722,7 @@ export async function recordSale(
       // a card that cannot be written must not cost the shop the sale.
       pendingCard.value = {
         phone: String(customer.phone ?? ''),
+        branchId: (customer.branchId as BranchId | undefined) ?? actor.branchId,
         fields: {
           name: String(customer.name ?? ''),
           referralCode: String(customer.referralCode ?? ''),
@@ -597,7 +746,7 @@ export async function recordSale(
     return { left, alreadyApplied: false };
   });
 
-  if (pendingCard.value) publishCard(pendingCard.value.phone, pendingCard.value.fields);
+  if (pendingCard.value) publishCard(pendingCard.value.phone, pendingCard.value.fields, pendingCard.value.branchId);
 
   if (!result.alreadyApplied) {
     const units = lines.reduce((sum, l) => sum + l.qty, 0);
@@ -622,7 +771,7 @@ export async function recordSale(
 export async function recordPayment(
   saleId: string,
   amount: number,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<void> {
   if (amount <= 0) throw new AppError('أدخل مبلغاً أكبر من صفر.');
@@ -636,6 +785,9 @@ export async function recordPayment(
     const snap = await tx.get(saleRef);
     if (!snap.exists()) throw new AppError('عملية البيع غير موجودة.');
     const sale = mapSale(snap.id, snap.data());
+    if (sale.branchId !== actor.branchId) {
+      throw new AppError('الفاتورة تابعة لفرع آخر. لا يمكن تسجيل التسديد من هذا الفرع.');
+    }
     const due = saleDue(sale);
     if (due <= 0) throw new AppError('لا يوجد مبلغ متبقٍ على هذه العملية.');
     if (amount > due) throw new AppError(`المتبقي ${due} ج فقط — أدخل مبلغاً أقل أو مساوياً.`);
@@ -646,6 +798,7 @@ export async function recordPayment(
       paymentStatus: statusFor(saleTotal(sale), nextPaid),
     });
     tx.set(paymentRef, {
+      branchId: sale.branchId,
       saleId,
       customerName: sale.customerName ?? '',
       amount,
@@ -680,7 +833,7 @@ export async function recordReturn(
   itemIndex: number,
   qty: number,
   reason: string,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
   options: ReplayOptions,
 ): Promise<void> {
   const returnQty = Math.floor(qty);
@@ -696,40 +849,73 @@ export async function recordReturn(
     const saleSnap = await tx.get(saleRef);
     if (!saleSnap.exists()) throw new AppError('عملية البيع غير موجودة.');
     const fresh = mapSale(saleSnap.id, saleSnap.data());
+    if (fresh.branchId !== actor.branchId) {
+      throw new AppError('الفاتورة تابعة لفرع آخر. لا يمكن تسجيل الإرجاع من هذا الفرع.');
+    }
     const line = fresh.items[itemIndex];
     if (!line) throw new AppError('الصنف غير موجود في هذه الفاتورة.');
     if (returnQty > itemNetQty(line))
       throw new AppError(`لا يمكن إرجاع أكثر من ${itemNetQty(line)} قطعة.`);
 
-    const productRef = doc(db(), COL.products, line.productId);
-    const productSnap = await tx.get(productRef);
-
-    // Units go back to the exact batch they left, so shipment stock stays honest
-    // and a return never silently re-prices inventory.
     const returning = takeNewest(line.lots, line.returnedQty, returnQty);
+    const restored = returning.map((l) => ({
+      shipmentId: l.shipmentId,
+      qty: l.qty,
+      costPrice: l.costPrice,
+      // Reuse the original arrival time so the batch keeps its place in FIFO.
+      receivedAt: l.receivedAt,
+    }));
 
-    if (productSnap.exists()) {
-      // Normalized, not reconciled raw: a pre-lot size row has no `lots`, and
-      // rebuilding its qty from an empty list would wipe stock on sizes this
-      // return never touched.
-      const sizes = normalizeStoredSizes(productSnap.data());
-
+    if (fresh.branchId === 'elobeid') {
+      const productRef = doc(db(), COL.products, line.productId);
+      const productSnap = await tx.get(productRef);
+      if (productSnap.exists()) {
+        let stockRef = productRef;
+        let stockData = productSnap.data();
+        if (isStockMoved(stockData)) {
+          stockRef = doc(db(), elobeidStockPath(line.productId));
+          const moved = await tx.get(stockRef);
+          if (!moved.exists()) throw new AppError('مخزون الأبيض غير موجود لإرجاع القطعة.');
+          stockData = moved.data();
+        }
+        // Normalize legacy rows before rewriting their size array.
+        const sizes = normalizeStoredSizes(stockData);
+        const index = sizes.findIndex((s) => s.size === line.size);
+        const nextSizes =
+          index === -1
+            ? [...sizes, reconcileSize({ size: line.size, qty: 0, lots: restored })]
+            : sizes.map((s, i) => (i === index ? reconcileSize({ ...s, lots: [...s.lots, ...restored] }) : s));
+        tx.update(stockRef, { sizes: nextSizes, updatedAt: serverTimestamp() });
+      }
+    } else {
+      const inventoryRef = doc(db(), COL.inventory, branchInventoryId(fresh.branchId, line.productId));
+      const inventorySnap = await tx.get(inventoryRef);
+      if (!inventorySnap.exists()) throw new AppError('مخزون الفرع غير موجود لإرجاع القطعة.');
+      const inventoryData = inventorySnap.data();
+      if (inventoryData.branchId !== fresh.branchId || inventoryData.productId !== line.productId) {
+        throw new AppError('هوية مخزون الفرع غير متطابقة لهذا المرتجع.');
+      }
+      const sizes = normalizeStoredSizes(inventoryData);
       const index = sizes.findIndex((s) => s.size === line.size);
-      const restored = returning.map((l) => ({
-        shipmentId: l.shipmentId,
-        qty: l.qty,
-        costPrice: l.costPrice,
-        // Reuse the original arrival time so the batch keeps its place in FIFO.
-        receivedAt: l.receivedAt,
-      }));
-
       const nextSizes =
         index === -1
-          ? // The size row was removed from the product after the sale — recreate it.
-            [...sizes, reconcileSize({ size: line.size, qty: 0, lots: restored })]
+          ? [...sizes, reconcileSize({ size: line.size, qty: 0, lots: restored })]
           : sizes.map((s, i) => (i === index ? reconcileSize({ ...s, lots: [...s.lots, ...restored] }) : s));
-
-      tx.update(productRef, { sizes: nextSizes, updatedAt: serverTimestamp() });
+      tx.update(inventoryRef, {
+        sizes: nextSizes,
+        appliedOps: markApplied(inventoryData, options.id),
+        updatedAt: serverTimestamp(),
+      });
+      const receiptId = encodeURIComponent(fresh.branchId) + '__'
+        + encodeURIComponent(line.productId) + '__' + encodeURIComponent(options.id);
+      tx.set(doc(db(), COL.stockOperationReceipts, receiptId), {
+        branchId: fresh.branchId,
+        productId: line.productId,
+        opId: options.id,
+        operationType: 'return',
+        createdBy: actor.uid,
+        createdAt: serverTimestamp(),
+      });
     }
 
     // Only the affected line changes; the rest of the invoice stands.
@@ -763,6 +949,7 @@ export async function recordReturn(
     });
 
     tx.set(returnRef, {
+      branchId: fresh.branchId,
       saleId: fresh.id,
       productId: line.productId,
       productName: line.productName,

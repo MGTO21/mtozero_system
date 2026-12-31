@@ -3,7 +3,7 @@
 import { collection, doc } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import { db } from '@/lib/firebase';
-import type { Channel, PaymentStatus, SaleItem } from '@/lib/types';
+import type { BranchId, Channel, PaymentStatus, SaleItem } from '@/lib/types';
 
 /**
  * The device-side queue of operations that move money or stock.
@@ -31,6 +31,7 @@ export interface SaleLineOp {
 
 export interface SaleOp {
   kind: 'sale';
+  reservationId?: string;
   lines: SaleLineOp[];
   customerName: string;
   customerPhone: string;
@@ -129,6 +130,8 @@ export type OutboxState = 'pending' | 'conflict';
 export interface OutboxEntry<T extends OutboxOp = OutboxOp> {
   /** Document id the replay writes to — the idempotency key. */
   id: string;
+  /** Branch captured at the moment the operation was recorded. */
+  branchId: BranchId;
   /** When the seller did it, epoch millis. Becomes the record's date. */
   at: number;
   actor: { uid: string; name: string };
@@ -150,7 +153,16 @@ function load(): OutboxEntry[] {
   try {
     const raw = window.localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as OutboxEntry[]) : [];
-    cache = Array.isArray(parsed) ? parsed : [];
+    // Entries persisted before branch scoping was introduced belong to the
+    // original El Obeid shop. Normalize at the storage boundary so every
+    // consumer (including useOutbox screens and overlays) sees the same
+    // branch identity, not only the sync worker.
+    cache = Array.isArray(parsed)
+      ? parsed.map((entry) => ({
+          ...entry,
+          branchId: entry.branchId ?? 'elobeid',
+        }))
+      : [];
   } catch {
     cache = [];
   }

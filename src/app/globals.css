@@ -13,6 +13,10 @@
   :root {
     color-scheme: light;
 
+    /* Local system font stack: production builds must not depend on Google Fonts. */
+    --font-display: Tahoma, Arial, sans-serif;
+    --font-body: Tahoma, Arial, sans-serif;
+
     --white: 252 250 245;
 
     /* Paper → ink. */

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorBlock, SkeletonRows } from '@/components/ui/Feedback';
@@ -19,11 +19,14 @@ import type { Sale } from '@/lib/types';
 
 export default function DebtsPage() {
   const { data: sales, loading, error } = useOpenDebts();
+  const { isOwner, profile } = useAuth();
+  const branchId = profile?.branchId ?? 'elobeid';
+  const branchSales = useMemo(() => sales.filter((sale) => isOwner || sale.branchId === branchId), [sales, isOwner, branchId]);
   const toast = useToast();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [paying, setPaying] = useState<Sale | null>(null);
 
-  const debtors = useMemo(() => debtorRows(sales), [sales]);
+  const debtors = useMemo(() => debtorRows(branchSales), [branchSales]);
   const totalDue = debtors.reduce((sum, d) => sum + d.due, 0);
 
   function exportCsv() {

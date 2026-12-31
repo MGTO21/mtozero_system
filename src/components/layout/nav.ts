@@ -57,6 +57,7 @@ export const NAV: NavItem[] = [
 
   { href: '/inventory', label: 'المخزون', icon: IconBoxes, section: 'stock' },
   { href: '/shipments', label: 'الشحنات', icon: IconShip, section: 'stock' },
+  { href: '/transfers', label: 'تحويلات الفروع', icon: IconShip, section: 'stock' },
   { href: '/stocktake', label: 'جرد المخزون', icon: IconClipboard, section: 'stock' },
   { href: '/waiting', label: 'منتظرين التوفير', icon: IconHourglass, section: 'stock' },
 
@@ -65,9 +66,14 @@ export const NAV: NavItem[] = [
   { href: '/activity', label: 'سجل النشاط', icon: IconHistory, section: 'admin', ownerOnly: true },
   { href: '/team', label: 'الفريق', icon: IconUsers, section: 'admin', ownerOnly: true },
   { href: '/settings', label: 'إعدادات المتجر', icon: IconStore, section: 'admin', ownerOnly: true },
+  { href: '/backup', label: 'نسخة احتياطية', icon: IconHistory, section: 'admin', ownerOnly: true },
 
   { href: '/sync', label: 'عمليات بدون شبكة', icon: IconQueue, section: 'admin', hidden: true },
   { href: '/migrate', label: 'نقل المتجر', icon: IconStore, section: 'admin', ownerOnly: true, hidden: true },
+  { href: '/inventory-migration', label: 'ترحيل مخزون الأبيض', icon: IconBoxes, section: 'admin', ownerOnly: true },
+  { href: '/branch-data-migration', label: 'فحص بيانات الفروع', icon: IconClipboard, section: 'admin', ownerOnly: true, hidden: true },
+  { href: '/branch-pricing', label: 'أسعار الفروع', icon: IconStore, section: 'admin', ownerOnly: true },
+  { href: '/branch-inventory', label: 'مخزون الفروع', icon: IconBoxes, section: 'stock', ownerOnly: true },
 ];
 
 export const SECTION_ORDER: NavSection[] = ['daily', 'stock', 'admin'];

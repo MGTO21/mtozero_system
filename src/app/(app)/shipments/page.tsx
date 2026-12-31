@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useActor, useAuth } from '@/components/providers/AuthProvider';
+import { useBranches } from '@/lib/db/branches';
 import { useToast } from '@/components/providers/ToastProvider';
 import { ReceiveSheet } from '@/components/shipments/ReceiveSheet';
 import { ShipmentForm } from '@/components/shipments/ShipmentForm';
@@ -15,7 +16,7 @@ import { useProducts } from '@/lib/db/products';
 import { useSalesBetween } from '@/lib/db/sales';
 import { groupShipments, ungroupShipment, useShipmentGroups, useShipments } from '@/lib/db/shipments';
 import { formatDate, money, num } from '@/lib/format';
-import type { Shipment } from '@/lib/types';
+import type { BranchId, Shipment } from '@/lib/types';
 
 /** Wide enough to cover any shipment's selling life. */
 const ALL_TIME_START = new Date(2020, 0, 1);
@@ -27,6 +28,17 @@ export default function ShipmentsPage() {
   const sales = useSalesBetween(ALL_TIME_START, new Date());
   const actor = useActor();
   const { isOwner } = useAuth();
+  const [ownerBranchId, setOwnerBranchId] = useState<BranchId>('elobeid');
+  const { data: branches, loading: branchesLoading, error: branchesError } = useBranches();
+  const shipmentBranchId = isOwner ? ownerBranchId : actor.branchId;
+  const branchShipments = useMemo(
+    () => shipments.data.filter((shipment) => shipment.branchId === shipmentBranchId),
+    [shipments.data, shipmentBranchId],
+  );
+  const branchGroups = useMemo(
+    () => groups.data.filter((group) => group.branchId === shipmentBranchId),
+    [groups.data, shipmentBranchId],
+  );
   const toast = useToast();
 
   const [formOpen, setFormOpen] = useState(false);
@@ -39,22 +51,22 @@ export default function ShipmentsPage() {
   const [merging, setMerging] = useState(false);
 
   const stats = useMemo(() => shipmentStats(products, sales.data), [products, sales.data]);
-  const unassigned = stats.get(UNASSIGNED);
+  const unassigned = shipmentBranchId === 'elobeid' ? stats.get(UNASSIGNED) : undefined;
 
   /** Shipments bucketed by group, ungrouped ones keyed by their own id. */
   const grouped = useMemo(() => {
     const byGroup = new Map<string, Shipment[]>();
-    for (const s of shipments.data) {
+    for (const s of branchShipments) {
       const key = s.groupId ?? `solo:${s.id}`;
       byGroup.set(key, [...(byGroup.get(key) ?? []), s]);
     }
     return byGroup;
-  }, [shipments.data]);
+  }, [branchShipments]);
 
   async function merge() {
     setMerging(true);
     try {
-      await groupShipments(mergeName, selected, actor);
+      await groupShipments(mergeName, selected, { ...actor, branchId: shipmentBranchId });
       toast.success('تم دمج الشحنات — كل شحنة تبقى مميّزة داخل المجموعة');
       setMergeMode(false);
       setSelected([]);
@@ -66,16 +78,16 @@ export default function ShipmentsPage() {
     }
   }
 
-  const loading = shipments.loading || sales.loading;
+  const loading = shipments.loading || sales.loading || groups.loading || (isOwner && branchesLoading);
 
   return (
     <>
       <PageHeader
         title="الشحنات"
-        subtitle={loading ? undefined : `${num(shipments.data.length)} شحنة`}
+        subtitle={loading ? undefined : `${num(branchShipments.length)} شحنة`}
         action={
           <div className="flex gap-2">
-            {shipments.data.length > 1 ? (
+            {branchShipments.length > 1 ? (
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -99,13 +111,29 @@ export default function ShipmentsPage() {
         }
       />
 
+      {isOwner && branchesError ? <ErrorBlock message={branchesError} /> : null}
+      {isOwner ? (
+        <label className="mb-3 block text-[0.82rem] font-bold">
+          فرع الشحنات
+          <select className="field mt-1" value={ownerBranchId} onChange={(event) => {
+            setOwnerBranchId(event.target.value as BranchId);
+            setMergeMode(false);
+            setSelected([]);
+            setExpanded(null);
+          }}>
+            {branches.filter((branch) => branch.isActive).map((branch) => (
+              <option key={branch.id} value={branch.id}>{branch.name}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {shipments.denied ? (
         <PermissionNotice collection="shipments" isOwner={isOwner} />
       ) : shipments.error ? (
         <ErrorBlock message={shipments.error} />
       ) : loading ? (
         <SkeletonRows count={3} />
-      ) : shipments.data.length === 0 ? (
+      ) : branchShipments.length === 0 ? (
         <div className="surface">
           <EmptyState
             icon={<IconBoxes className="h-7 w-7" />}
@@ -121,7 +149,7 @@ export default function ShipmentsPage() {
       ) : (
         <div className="space-y-2">
           {[...grouped.entries()].map(([key, members]) => {
-            const group = key.startsWith('solo:') ? null : groups.data.find((g) => g.id === key);
+            const group = key.startsWith('solo:') ? null : branchGroups.find((g) => g.id === key);
             const memberStats = members.map((m) => stats.get(m.id) ?? null);
             const combined = sumStats(memberStats.filter(Boolean) as ShipmentStats[]);
 
@@ -137,9 +165,11 @@ export default function ShipmentsPage() {
                         {num(members.length)} شحنات مدموجة
                       </span>
                       <span className="flex-1" />
-                      <span className="tnum text-[0.82rem] font-black text-brand-500">
-                        {money(combined.soldRevenue)}
-                      </span>
+                      {shipmentBranchId === 'elobeid' ? (
+                        <span className="tnum text-[0.82rem] font-black text-brand-500">
+                          {money(combined.soldRevenue)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -148,7 +178,8 @@ export default function ShipmentsPage() {
                   <ShipmentRow
                     key={shipment.id}
                     shipment={shipment}
-                    stats={stats.get(shipment.id)}
+                    stats={shipmentBranchId === 'elobeid' ? stats.get(shipment.id) : undefined}
+                    showStats={shipmentBranchId === 'elobeid'}
                     inGroup={Boolean(group)}
                     open={expanded === shipment.id}
                     selectable={mergeMode && !shipment.groupId}
@@ -168,7 +199,7 @@ export default function ShipmentsPage() {
                     }}
                     onUngroup={async () => {
                       try {
-                        await ungroupShipment(shipment, actor);
+                        await ungroupShipment(shipment, { ...actor, branchId: shipmentBranchId });
                         toast.success('أُخرجت الشحنة من المجموعة');
                       } catch (err) {
                         toast.error(errorMessage(err));
@@ -220,7 +251,8 @@ export default function ShipmentsPage() {
         open={formOpen}
         onClose={() => setFormOpen(false)}
         shipment={editing}
-        existing={shipments.data}
+        existing={branchShipments}
+        branchId={shipmentBranchId}
       />
       <ReceiveSheet shipment={receiving} onClose={() => setReceiving(null)} />
     </>
@@ -230,6 +262,7 @@ export default function ShipmentsPage() {
 function ShipmentRow({
   shipment,
   stats,
+  showStats,
   inGroup,
   open,
   selectable,
@@ -242,6 +275,7 @@ function ShipmentRow({
 }: {
   shipment: Shipment;
   stats?: ShipmentStats;
+  showStats: boolean;
   inGroup: boolean;
   open: boolean;
   selectable: boolean;
@@ -283,14 +317,16 @@ function ShipmentRow({
               {shipment.supplier ? ` · ${shipment.supplier}` : ''}
             </span>
           </span>
-          <span className="shrink-0 text-left">
-            <span className="tnum block font-display text-num font-black text-brand-500">
-              {money(stats?.soldRevenue ?? 0)}
+          {showStats ? (
+            <span className="shrink-0 text-left">
+              <span className="tnum block font-display text-num font-black text-brand-500">
+                {money(stats?.soldRevenue ?? 0)}
+              </span>
+              <span className="tnum block text-[0.72rem] font-bold text-fg-3">
+                بيع {num(sold)} · باقي {num(remaining)}
+              </span>
             </span>
-            <span className="tnum block text-[0.72rem] font-bold text-fg-3">
-              بيع {num(sold)} · باقي {num(remaining)}
-            </span>
-          </span>
+          ) : null}
           <IconChevronDown
             className={`h-4 w-4 shrink-0 text-fg-3 transition-transform ${open ? 'rotate-180' : ''}`}
           />
@@ -298,7 +334,7 @@ function ShipmentRow({
       </div>
 
       {/* Sold-through bar: the fastest read of "is this shipment moving?" */}
-      {totalUnits > 0 ? (
+      {showStats && totalUnits > 0 ? (
         <div className="px-3.5 pb-3">
           <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
             <div className="h-full rounded-full bg-brand-500" style={{ width: `${soldPct}%` }} />
@@ -309,9 +345,13 @@ function ShipmentRow({
       {open ? (
         <div className="border-t border-line px-3.5 py-3 ">
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Metric label="قيمة المبيعات" value={money(stats?.soldRevenue ?? 0)} tone="brand" />
-            <Metric label="ربح الشحنة" value={money(stats?.profit ?? 0)} tone="good" />
-            <Metric label="تكلفة الباقي" value={money(stats?.remainingCost ?? 0)} />
+            {showStats ? (
+              <>
+                <Metric label="قيمة المبيعات" value={money(stats?.soldRevenue ?? 0)} tone="brand" />
+                <Metric label="ربح الشحنة" value={money(stats?.profit ?? 0)} tone="good" />
+                <Metric label="تكلفة الباقي" value={money(stats?.remainingCost ?? 0)} />
+              </>
+            ) : null}
             <Metric label="مصاريف الشحن" value={money(shipment.extraCost)} />
           </dl>
 

@@ -23,10 +23,12 @@ export function ProductTile({
   item,
   newDays = 14,
   priority = false,
+  branchId = 'elobeid',
 }: {
   item: CatalogItem;
   newDays?: number;
   priority?: boolean;
+  branchId?: 'elobeid' | 'omdurman';
 }) {
   const mounted = useMounted();
   const wishlist = useWishlist();
@@ -47,7 +49,7 @@ export function ProductTile({
   return (
     <div className="tile group relative">
       <div className="relative aspect-[4/5] overflow-hidden rounded-card bg-sunken">
-        <Link href={`/p/${item.id}`} className="block h-full w-full" tabIndex={-1} aria-hidden="true">
+        <Link href={`/p/${item.id}?branch=${branchId}`} className="block h-full w-full" tabIndex={-1} aria-hidden="true">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={productImagePath(item.id, item.thumbHash, item.imageUrl)}
@@ -108,7 +110,7 @@ export function ProductTile({
         ) : null}
       </div>
 
-      <Link href={`/p/${item.id}`} className="mt-2.5 block px-0.5">
+      <Link href={`/p/${item.id}?branch=${branchId}`} className="mt-2.5 block px-0.5">
         {item.brand ? <p className="truncate text-[0.72rem] font-bold uppercase tracking-wide text-fg-3">{item.brand}</p> : null}
         <p className="line-clamp-2 text-[0.95rem] font-bold leading-snug">{item.name}</p>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-2">

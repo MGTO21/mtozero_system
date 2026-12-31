@@ -37,7 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // runs from the cached profile, and replaying the queue before the server knows
   // who is signed in would only collect permission refusals.
   const signedIn = Boolean(profile && firebaseUser);
-  useSyncDriver(signedIn ? profile?.uid : undefined, queue.pending.length);
+  useSyncDriver(signedIn ? profile?.uid : undefined, signedIn ? (isOwner ? null : (profile?.branchId ?? 'elobeid')) : undefined, queue.pending.length);
   // Keeps the website's public catalog in step with the stock while the app is open.
   const publisherActor = useMemo(() => (profile ? { uid: profile.uid, name: profile.name } : undefined), [profile]);
   useCatalogPublisher(signedIn, publisherActor);

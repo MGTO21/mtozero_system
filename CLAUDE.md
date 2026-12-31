@@ -158,7 +158,7 @@ src/
     الأصناف ← خصم الكود ← الرصيد ← المدفوع (`validateSale`). الكود يُقيَّم مرتين بنفس الدالة
     `evaluatePromo`: في الشاشة للعرض، وداخل الـtransaction على نسخة السيرفر وهي المعتمدة، ويُستهلك
     (`uses+1`، `usedBy`، رصيد القسيمة) في نفس الكتابة. id مستند الكوبون **هو الكود نفسه**.
-    بطاقة العميل العامة `cards/{phone}` (بدون حساب) تُحدَّث في كل كتابة تغيّر رصيده — تحمل الاسم
+    بطاقة العميل العامة (بدون حساب) تُحدَّث في كل كتابة تغيّر رصيده — تحمل الاسم
     الأول والكود والرصيد **فقط**، ولا تُضاف لها حقول أخرى لأنها مقروءة لأي شخص يعرف الرقم.
     (يُقرأ مستند العميل قبل أي كتابة).
     منح المكافأة للمُحيل يتم **خارجها** عبر `awardReferralIfDue` — لأن فشل المنح قابل للتكرار،
@@ -225,3 +225,171 @@ node scripts/generate-icons.mjs   # إعادة توليد أيقونات PWA
 
 المقترحات المرتّبة بالعائد في `docs/PROPOSALS.md`، والقديم في نهاية `README.md` — أهمه: Barcode/QR، النسخ الاحتياطي التلقائي الأسبوعي،
 وصفحة طلبات التوريد.
+
+
+## سجل منع تكرار عمليات المخزون
+
+عمليات الاستلام وتعديل الكميات والجرد تستخدم إيصالات دائمة في
+`stockOperationReceipts/{encodedProductId__encodedOperationId}`. يجب أن يتم
+تعديل مستند المنتج وإنشاء الإيصال داخل Firestore transaction واحدة عبر
+`applyStockOperation` في `db/products.ts`. لا تستبدل هذا السجل برفع حد
+`appliedOps` أو بإزالة الحد؛ `appliedOps` (آخر 40 معرفاً) يبقى للتوافق مع
+العمليات القديمة التي لم يكن لها إيصال. عند replay قديم موجود في `appliedOps`
+دون إيصال، لا تُعدّل الكمية، بل أنشئ الإيصال داخل المعاملة.
+
+الإيصالات غير قابلة للتعديل أو الحذف، وقواعدها موجودة في `firestore.rules`.
+تحتوي بيانات تقنية محدودة فقط. سجل النشاط `activityLog` يظل fire-and-forget
+وbest-effort، ولا تعتبر إعادة استدعائه ضماناً لكتابة سجل تدقيق دائم أو جزءاً
+من ذرية تعديل المخزون.
+
+
+## مخزون وأسعار الفروع
+
+- `branchProducts/{branchId}__{productId}` هو مصدر سعر البيع والتوفر وحد التنبيه الخاص بالفرع. المالك وحده ينشئ أو يعدل هذه السجلات.
+- `inventory/{branchId}__{productId}` هو مخزون الفرع، ويحتفظ بمقاساته ودفعات FIFO في المستند نفسه.
+- استخدم `applyBranchInventoryOperation` في `db/branch-inventory.ts` لأي حركة مخزون جديدة على النموذج الفرعي؛ تعديل inventory وإيصال العملية الدائم يجب أن يكونا في Firestore transaction واحدة.
+- لا تربط شاشات البيع أو الاستلام أو الجرد بالنموذج الجديد جزئياً. يجب تحويل جميع مسارات القراءة والكتابة ذات الصلة معاً، ثم اختبار offline/outbox وFirestore Emulator قبل cutover.
+- قواعد `inventory` تسمح بالقراءة والكتابة داخل الفرع الموثوق فقط، وتمنع تغيير branchId أو productId في التحديث. قواعد `branchProducts` تسمح للمالك وحده بإدارة الأسعار.
+- لا تعتبر وجود API أو قواعد البيانات الجديدة دليلاً على اكتمال الترحيل؛ `products` القديمة ما زالت مستخدمة في مسارات التشغيل الحالية.
+
+
+## تحويلات المخزون
+
+- استخدم `src/lib/db/stock-transfers.ts` كطبقة المعاملات لتحويل المخزون، ولا تنفذ خصماً أو إضافة منفصلة خارج معاملة حالة التحويل.
+- الطلب لا يخصم المخزون. الاعتماد يكون للمالك أو مدير الفرع المستقبِل المعيّن في `branches.managerUid`.
+- الإرسال يخصم FIFO من مخزون المصدر ويثبت الحالة والدفعات داخل المعاملة نفسها.
+- الاستلام يضيف فقط الكميات المستلمة فعلياً إلى الوجهة، ويدعم الاستلام الجزئي. كل استلام جزئي يجب أن يحمل operationId ثابتاً لإيقاف replay.
+- لا تضف مصروف النقل إلى تكلفة lot؛ سجله لاحقاً كمصروف لوجستي منفصل.
+- أحداث التحويل غير قابلة للتعديل أو الحذف. قواعد Firestore تتحقق من صلاحية كل انتقال حالة.
+- الخدمات جاهزة كطبقة بيانات أولية فقط؛ لا تدّعِ أن واجهة التحويلات أو التشغيل اليومي اكتمل قبل بناء الواجهة واختبار Emulator.
+
+
+## واجهات تعدد الفروع
+
+- `/transfers` هي شاشة طلبات التحويل. لا تنفذ تغيير حالة من الواجهة مباشرة؛ استخدم دوال `stock-transfers.ts` المعاملاتية.
+- `/branch-pricing` للمالك فقط وتدير سجلات `branchProducts`، ولا تعني أن سعر البيع الحالي أصبح branch-scoped.
+- صفحة الفريق تعيّن مدير الفرع عبر `branches.managerUid`. يجب أن يكون المستخدم موظفاً نشطاً تابعاً للفرع نفسه.
+- المالك يرى كل التحويلات، والموظف يرى طلبات فرعه فقط.
+
+
+- `receiveBranchInventory` و`adjustBranchInventory` هما مسارا الاستلام والتعديل للمخزون الجديد. كلاهما يستخدم إيصالات دائمة keyed by branch/product/op، ويحافظ على invariant `qty === sum(lots.qty)`.
+- لا تستبدل `applyReceive` أو مسارات `products` القديمة جزئياً؛ يجب أن تتم عملية cutover للشحنات والجرد والبيع والمزامنة معاً.
+
+
+## نطاق واجهات الموظفين حسب الفرع
+
+- شاشة `/sales` تعرض للموظف سجلات فرعه فقط؛ السجلات القديمة بلا `branchId` تعامل كالأبيض عبر `mapSale`.
+- شاشة `/expenses` تعرض للموظف مصروفات فرعه فقط.
+- شاشة `/debts` تعرض للموظف الديون التابعة لفرعه فقط.
+- لوحة `/dashboard` تحسب مؤشرات المبيعات والديون والمصروفات للموظف من فرعه فقط؛ شاشة البيع تستخدم branchProducts وinventory للفروع غير البيضاء، بينما بعض مؤشرات المخزون العامة ما زالت من المسار المركزي القديم.
+- شاشة `/customers` تعرض عملاء الفرع، وتعرض الإحالات العالمية التي يكون أحد طرفيها من الفرع؛ إرسال العرض الجماعي يأخذ القائمة المرئية فقط.
+- شاشة `/close` تحسب المبيعات والتسديدات والمرتجعات والمصروفات من فرع الموظف فقط.
+- المالك ما زال يرى العرض المجمع في هذه الشاشات؛ لا يوجد بعد محدد سياق فرع للمالك.
+- هذا نطاق واجهة وليس عزل Firestore: الاستعلامات ما زالت تقرأ المجموعات، وقواعد القراءة لم تكتمل. لا تقدمه كضمان أمني أو كجاهزية لتشغيل أم درمان. راجع اختبار 25 في `docs/TESTING.md`.
+
+
+### رفض وإلغاء تحويل المخزون
+
+- الطلب pending يمكن رفضه بواسطة المالك أو مدير الفرع المستقبِل فقط.
+- الطلب pending أو approved يمكن إلغاؤه بواسطة المالك أو موظف الفرع المصدر؛ لا يمكن إلغاء تحويل بعد الشحن.
+- كل رفض أو إلغاء يحدّث وثيقة التحويل ويكتب حدثاً ثابتاً في نفس Firestore transaction.
+- شاشة الاستلام تسمح بإدخال كمية فعلية مستقلة لكل مقاس؛ لا تفترض استلام كل المتبقي. المسار يرفض السالب والكسور وما يتجاوز المتبقي.
+- لا يتغير المخزون عند الرفض أو الإلغاء لأن الخصم يحدث عند الشحن فقط.
+- قواعد Firestore تتحقق من هوية الفاعل والانتقال المسموح ومفاتيح الحقول المتغيرة. اختبارات الحالة 26 مطلوبة على Emulator.
+
+
+### فحص سلامة بيانات الفروع قبل قواعد القراءة
+
+- /branch-data-migration شاشة مالك للقراءة فقط؛ تفحص branchId في العملاء والمبيعات والتسديدات والمرتجعات والمصروفات والشحنات والجرد والطلبات ومخزون الفروع وأسعارها، وتراجع مراجع فرعي المصدر والوجهة في التحويلات.
+- تفحص روابط المبيعات بالعملاء، والتسديدات/المرتجعات بالفواتير، والإحالات العالمية وأرقام الهواتف وأكواد الإحالة المكررة.
+- السجلات القديمة بلا branchId تُحسب للأبيض، ولا تُكتب أو تُصلح من المعاينة.
+- هذه المعاينة ليست ترحيلاً ولا تغطي الشحنات والجرد والطلبات والمخزون؛ لا تنشر قواعد قراءة مقيدة اعتماداً عليها وحدها.
+- راجع الحالة 28 في docs/TESTING.md قبل أي cutover.
+
+
+- فحص `/branch-data-migration` يتحقق أيضاً من مفاتيح inventory وbranchProducts، وجود المنتج المركزي، وتطابق qty مع مجموع lots عند وجود تفاصيل الدفعات. هذه معاينة فقط ولا تصلح بيانات المخزون.
+
+
+### مزامنة Offline للمالك المركزي
+
+- `useSyncDriver` يستقبل `branchId: null` للمالك المركزي، ويطلب مزامنة Outbox لكل فرع نشط من `branches`؛ الموظف يزامن فرعه فقط.
+- كل عنصر Outbox يحتفظ بـ `branchId` الأصلي، ولا يجوز إعادة تعيينه عند تبديل سياق الواجهة.
+- البيع والمرتجعات للفروع غير البيضاء يقرآن ويكتبان inventory وbranchProducts داخل معاملات ذرية مع إيصالات دائمة؛ الأبيض ما زال على products القديم. الاستلام والجرد والتعديل عبر المسارات القديمة ما زالت محمية ومقفلة للفروع الجديدة.
+
+## Branch-scoped sales and returns
+
+- For non-El Obeid branches, the sale screen builds sellable products from central product identity plus that branch's `branchProducts` price/availability and `inventory` sizes/lots. El Obeid continues using the legacy `products` path until its stock migration.
+- `recordSale` reads branch price and inventory inside the Firestore transaction, consumes FIFO from the selected branch, writes the sale, updates `appliedOps`, and writes one durable `stockOperationReceipts` receipt per product in the same transaction. The branch list price is authoritative; a lower counter price is allowed, a higher price is rejected.
+- `recordReturn` restores the consumed original lots to the sale's branch inventory and writes its durable receipt in the same transaction. El Obeid returns continue to restore legacy products.
+- Offline sale and return entries preserve their original branchId and replay through the same branch-aware transaction. A sale document or return document with the same operation id makes a retry a no-op.
+- The receipt rules allow operation types `sale` and `return` only when the after-state inventory contains the operation id. Do not remove receipts or `appliedOps`.
+- Shipment receiving and physical stock counts now write to branch `inventory` for non-El Obeid actors, preserving FIFO lots and durable receipts. The owner selects a shipment branch; employee shipments stay on their assigned branch. Product-form stock adjustment still uses the legacy products path and remains blocked for non-El Obeid actors. The `stockCounts`, `shipments`, and `shipmentGroups` list reads remain broad temporarily because their existing hooks load whole collections; the pages filter display by branch, which is not an authorization boundary.
+- No Firebase Emulator run has yet verified these transactions or rules. Do not claim production readiness; test cases 32–40 in `docs/TESTING.md` are required.
+
+- `/branch-inventory` is an owner-only manual quantity editor using `adjustBranchInventory`. Increases create a new manual lot at the entered unit cost; decreases remove quantity from that branch's lots. It remains separate from shipment receiving and physical stock counts, and does not migrate old El Obeid stock. Test case 36.
+
+### هوية العميل وبطاقته العامة عبر الفروع
+
+- رقم الهاتف فريد داخل الفرع فقط؛ يسمح بوجود سجل عميل مستقل بنفس الرقم في فرع آخر.
+- `findCustomerByPhone` يحدد الفرع، بينما `findCustomerByCode` عالمي حتى تعمل الإحالة بين الفروع.
+- بطاقات الأبيض القديمة تبقى `cards/{phone}`، وبطاقات الفروع الأخرى تستخدم `cards/{branchId}__{phone}`. `getCard` و`publishCard` و`publishAllCards` يجب أن تحمل branchId، وروابط `/card` تمرره في معامل `b`.
+- عند نقل البطاقات القديمة للفروع الأخرى، شغّل «تجهيز بطاقات العملاء» من حساب المالك. يحذف الترحيل المفتاح القديم phone-only فقط إذا لم يوجد عميل في الأبيض بنفس الرقم؛ أما الرقم المشترك فيبقى مفتاح الأبيض ويُنشأ له مفتاح فرعي مستقل للفرع الآخر.
+- أكواد الإحالة للفروع الجديدة تتضمن وسم الفرع، لكن الإحالة نفسها تظل عالمية وغير مقيدة بتطابق الفرعين.
+- راجع الحالة 37 في `docs/TESTING.md`.
+- شاشة `/sell` تتيح للمالك اختيار فرع البيع، وتبدأ بالأبيض؛ تغيير الفرع يمسح مسودة الفاتورة. الموظف لا يبدل فرعه. `CustomerBlock` يفلتر اقتراحات العملاء ويبحث عن الهاتف داخل فرع البيع، بينما كود الإحالة يظل عالمياً. اختبر الحالة 38.
+- `/stocktake` lets the owner select a branch; staff are pinned to their assigned branch. Non-El Obeid counts use `inventory` and durable stock-count receipts; El Obeid remains on `products`. See test case 39. This is not yet emulator-verified.
+
+- `/shipments` lets the owner select a branch; staff are pinned to their branch. New shipments and groups carry `branchId`, and receiving for non-El Obeid writes FIFO lots to `inventory` via `receiveBranchInventory`. The old El Obeid flow remains on `products`. Test case 40; no Emulator verification yet.
+
+
+### استعلامات البيانات للفروع الجديدة
+
+- Hooks المبيعات والديون والتسديدات والمرتجعات والمصروفات والعملاء تضيف شرط `branchId` لموظف أي فرع غير الأبيض، ولا تبدأ القراءة قبل تحميل profile.
+- الأبيض يظل على القراءة الواسعة مؤقتاً لأن السجلات القديمة بلا `branchId` يجب أن تظل ظاهرة فيه؛ المالك يقرأ كل الفروع.
+- هذا تحسين لنطاق الاستعلام وتقليل البيانات المحمّلة في واجهة الفروع الجديدة، وليس بديلاً عن قواعد Firestore. قواعد القراءة ما زالت واسعة حتى يكتمل ترحيل السجلات القديمة واختبارات Emulator.
+
+
+### حماية محفظة الإحالة العابرة للفروع
+
+- تحديث محفظة محيل من فرع آخر لا يقبل إلا مع إنشاء سجل إحالة جديد في نفس Firestore transaction.
+- `lastReferralSaleId` يربط تحديث العميل بوثيقة الإحالة، وقواعد العميل تتحقق عبر `getAfter` من هوية المحيل والفرع وقيمة الزيادة، وترفض إعادة استخدام saleId موجود.
+- قواعد إنشاء الإحالة تتحقق من الفاتورة الأولى والعميلين والفرعين ومطابقة reward لإعداد `settings/shop`.
+- هذا لا يغلق بعد كل أشكال التلاعب المالي داخل الفرع نفسه، ولا بديل عن اختبار Firebase Emulator. راجع الحالتين 45 و49.
+
+- Shipment, shipment-group, and stock-count history hooks now also add a branch filter for non-El Obeid employees and wait for the authenticated profile. El Obeid and owner views remain broad until legacy backfill and query migration are complete.
+
+- سجل الإحالات للموظف في الفروع الجديدة يستعلم بفرعه كـ referrerBranchId أو referredBranchId، لذلك تبقى الإحالات العابرة للفروع مرئية للطرفين دون تحميل السجل العالمي كله. المالك والأبيض يبقيان على القراءة الشاملة حتى اكتمال ترحيل legacy.
+
+- Shipment code generation uses the full branch prefix outside El Obeid; this keeps codes unique across branch-local shipment history queries while preserving existing El Obeid codes.
+
+
+### Website order branch ownership
+
+- StoreOrder carries branchId; legacy orders without it map to El Obeid.
+- The public checkout currently creates El Obeid orders only. Do not accept a browser-supplied branchId until public catalog prices and availability are loaded from that branch's branchProducts/inventory.
+- Non-El Obeid staff order queries are filtered by branchId; order list rules and status updates enforce branch access. El Obeid retains its legacy broad query until historical orders are backfilled.
+- Delivering an order requires the actor's operational branch to match the order branch, preventing stock deduction from the wrong branch.
+- Branch choice and atomic online inventory reservation remain outstanding.
+
+- Order updates are limited in Firestore rules to valid forward workflow transitions and audit fields. Order lines, customer details, totals, prices, and branch ownership are immutable after creation; delivered status requires a saleId.
+
+- Public Firestore order creation is denied. All website orders must pass through `/api/orders`, which recalculates prices and availability server-side and writes with the service account. Keep the service-account key server-only.
+
+
+### Branch read isolation
+
+- New-branch employees are restricted by Firestore Rules to their own sales, debt payments, returns, expenses, shipments, shipment groups, and stock counts; the corresponding hooks add matching branch filters.
+- Referral reads are limited to records where the employee's branch is either the referrer or referred branch, preserving cross-branch referrals.
+- Owner reads remain global. El Obeid retains broad legacy reads until a verified backfill.
+- Customer reads remain broader for now because global referral-code lookup reads customer documents directly. Do not tighten customer rules until referral-code lookup is moved to a minimal public code index or trusted endpoint.
+
+
+### Branch read isolation
+
+- New-branch employees are restricted by Firestore Rules to their own sales, debt payments, returns, expenses, shipments, shipment groups, and stock counts; the corresponding hooks add matching branch filters.
+- Referral reads are limited to records where the employee's branch is either the referrer or referred branch, preserving cross-branch referrals.
+- Owner reads remain global. El Obeid retains broad legacy reads until a verified backfill.
+- Customer reads remain broader for now because global referral-code lookup reads customer documents directly. Do not tighten customer rules until referral-code lookup is moved to a minimal public code index or trusted endpoint.
+
+
+- Offline outbox entries store branchId separately from their actor. During replay, reconstruct the customer-operation actor with `{ ...entry.actor, branchId: entry.branchId }`; never infer the branch from the currently signed-in user.

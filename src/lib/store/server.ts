@@ -12,7 +12,8 @@ import { DEFAULT_STORE, type CatalogItem, type CategoryDef, type Promo, type Sto
  */
 
 const PROJECT = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? '';
-const BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+const ORIGIN = process.env.FIRESTORE_EMULATOR_HOST ? `http://${process.env.FIRESTORE_EMULATOR_HOST}` : 'https://firestore.googleapis.com';
+const BASE = `${ORIGIN}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 /** Seconds a rendered store page may be served before it is refreshed. */
 export const STORE_REVALIDATE = 600;
@@ -166,3 +167,4 @@ export async function fetchLogo(fresh = false): Promise<{ data: string; hash: st
 export async function fetchCategories(): Promise<CategoryDef[]> {
   return mapCategories(await getDoc('storefront/categories'));
 }
+

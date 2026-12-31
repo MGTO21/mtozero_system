@@ -40,7 +40,8 @@ import { CHANNEL_LABEL, type Channel } from '@/lib/types';
  * debts, and excludes today's sales that went out unpaid.
  */
 export default function DailyClosePage() {
-  const { canSeeProfit } = useAuth();
+  const { canSeeProfit, isOwner, profile } = useAuth();
+  const branchId = profile?.branchId ?? 'elobeid';
   const toast = useToast();
   const [day, setDay] = useState(dateKey(new Date()));
 
@@ -53,25 +54,30 @@ export default function DailyClosePage() {
   const payments = usePaymentsBetween(from, to);
   const returns = useReturnsBetween(from, to);
   const expenses = useExpensesBetween(from, to);
+  // Employees reconcile only their assigned branch; owners retain the consolidated view.
+  const branchSales = useMemo(() => isOwner ? sales.data : sales.data.filter((row) => row.branchId === branchId), [sales.data, isOwner, branchId]);
+  const branchPayments = useMemo(() => isOwner ? payments.data : payments.data.filter((row) => row.branchId === branchId), [payments.data, isOwner, branchId]);
+  const branchReturns = useMemo(() => isOwner ? returns.data : returns.data.filter((row) => row.branchId === branchId), [returns.data, isOwner, branchId]);
+  const branchExpenses = useMemo(() => isOwner ? expenses.data : expenses.data.filter((row) => row.branchId === branchId), [expenses.data, isOwner, branchId]);
 
-  const totals = useMemo(() => summarize(sales.data), [sales.data]);
-  const repaid = payments.data.reduce((sum, p) => sum + p.amount, 0);
-  const expenseTotal = sumExpenses(expenses.data);
+  const totals = useMemo(() => summarize(branchSales), [branchSales]);
+  const repaid = branchPayments.reduce((sum, p) => sum + p.amount, 0);
+  const expenseTotal = sumExpenses(branchExpenses);
 
   // Only the paid-for part of a return leaves the drawer; the rest cancelled debt.
-  const refunded = returns.data.reduce((sum, r) => sum + r.cashRefunded, 0);
+  const refunded = branchReturns.reduce((sum, r) => sum + r.cashRefunded, 0);
   // Goods that came back today, valued at what they were sold for — not cash.
-  const returnedValue = returns.data.reduce((sum, r) => sum + r.refundAmount, 0);
+  const returnedValue = branchReturns.reduce((sum, r) => sum + r.refundAmount, 0);
 
   // Cash that physically changed hands today, whenever the goods were sold.
-  const cashFromSales = sales.data.reduce((sum, s) => sum + Math.min(s.amountPaid, saleTotal(s)), 0);
+  const cashFromSales = branchSales.reduce((sum, s) => sum + Math.min(s.amountPaid, saleTotal(s)), 0);
   const cashIn = cashFromSales + repaid;
-  const newDebt = sales.data.reduce((sum, s) => sum + saleDue(s), 0);
+  const newDebt = branchSales.reduce((sum, s) => sum + saleDue(s), 0);
   const drawer = cashIn - refunded - expenseTotal;
 
   const byChannel = useMemo(() => {
     const map = new Map<Channel, { count: number; revenue: number }>();
-    for (const s of sales.data) {
+    for (const s of branchSales) {
       if (netQty(s) <= 0) continue;
       const entry = map.get(s.channel) ?? { count: 0, revenue: 0 };
       entry.count += 1;
@@ -79,11 +85,11 @@ export default function DailyClosePage() {
       map.set(s.channel, entry);
     }
     return [...map.entries()].sort((a, b) => b[1].revenue - a[1].revenue);
-  }, [sales.data]);
+  }, [branchSales]);
 
   const bySeller = useMemo(() => {
     const map = new Map<string, { count: number; revenue: number }>();
-    for (const s of sales.data) {
+    for (const s of branchSales) {
       if (netQty(s) <= 0) continue;
       const entry = map.get(s.soldByName) ?? { count: 0, revenue: 0 };
       entry.count += 1;
@@ -91,7 +97,7 @@ export default function DailyClosePage() {
       map.set(s.soldByName, entry);
     }
     return [...map.entries()].sort((a, b) => b[1].revenue - a[1].revenue);
-  }, [sales.data]);
+  }, [branchSales]);
 
   const isToday = day === dateKey(new Date());
   const loading = sales.loading || payments.loading || returns.loading || expenses.loading;
@@ -106,9 +112,9 @@ export default function DailyClosePage() {
       `  • من مبيعات اليوم: ${money(cashFromSales)}`,
       `  • تسديد ديون سابقة: ${money(repaid)}`,
     ];
-    if (returns.data.length > 0) {
+    if (branchReturns.length > 0) {
       lines.push(
-        `مرتجعات: ${num(returns.data.length)} قطعة بقيمة ${money(returnedValue)}`,
+        `مرتجعات: ${num(branchReturns.length)} قطعة بقيمة ${money(returnedValue)}`,
         `  • نقد مرجّع للعميل: ${money(refunded)}`,
       );
     }
@@ -183,20 +189,20 @@ export default function DailyClosePage() {
             <dl className="divide-y divide-line ">
               <Row label="مبيعات اليوم" value={money(totals.revenue)} hint={`${num(totals.transactions)} عملية · ${num(totals.units)} قطعة`} />
               <Row label="+ نقد من مبيعات اليوم" value={money(cashFromSales)} tone="good" />
-              <Row label="+ تسديد ديون سابقة" value={money(repaid)} tone="good" hint={payments.data.length ? `${num(payments.data.length)} تسديد` : 'لا يوجد'} />
-              {returns.data.length > 0 ? (
+              <Row label="+ تسديد ديون سابقة" value={money(repaid)} tone="good" hint={branchPayments.length ? `${num(branchPayments.length)} تسديد` : 'لا يوجد'} />
+              {branchReturns.length > 0 ? (
                 <Row
                   label="− نقد مرجّع (مرتجعات)"
                   value={money(refunded)}
                   tone="bad"
                   hint={
                     refunded < returnedValue
-                      ? `${num(returns.data.length)} مرتجع بقيمة ${money(returnedValue)} — الباقي خُصم من الدين`
-                      : `${num(returns.data.length)} مرتجع`
+                      ? `${num(branchReturns.length)} مرتجع بقيمة ${money(returnedValue)} — الباقي خُصم من الدين`
+                      : `${num(branchReturns.length)} مرتجع`
                   }
                 />
               ) : null}
-              <Row label="− مصروفات" value={money(expenseTotal)} tone="bad" hint={expenses.data.length ? `${num(expenses.data.length)} مصروف` : 'لا يوجد'} />
+              <Row label="− مصروفات" value={money(expenseTotal)} tone="bad" hint={branchExpenses.length ? `${num(branchExpenses.length)} مصروف` : 'لا يوجد'} />
               <Row label="= صافي الصندوق" value={money(drawer)} big />
             </dl>
           </section>

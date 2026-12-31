@@ -39,6 +39,7 @@ const LONG_DATE = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'nume
  */
 export default function DashboardPage() {
   const { profile, isOwner, canSeeProfit } = useAuth();
+  const branchId = profile?.branchId ?? 'elobeid';
   const queue = useQueueSummary(profile?.uid);
   const newOrders = useNewOrderCount();
 
@@ -63,29 +64,33 @@ export default function DashboardPage() {
   const debts = useOpenDebts();
   const expenses = useExpensesBetween(monthStart, to);
   const { data: products, loading: productsLoading } = useProducts();
+  // Financial activity is branch-scoped for employees; owners keep the consolidated ledger.
+  const branchSales = useMemo(() => isOwner ? sales.data : sales.data.filter((row) => row.branchId === branchId), [sales.data, isOwner, branchId]);
+  const branchDebts = useMemo(() => isOwner ? debts.data : debts.data.filter((row) => row.branchId === branchId), [debts.data, isOwner, branchId]);
+  const branchExpenses = useMemo(() => isOwner ? expenses.data : expenses.data.filter((row) => row.branchId === branchId), [expenses.data, isOwner, branchId]);
 
   const at = (s: { createdAt: Parameters<typeof toDate>[0] }) => toDate(s.createdAt)?.getTime() ?? 0;
-  const todaySales = sales.data.filter((s) => at(s) >= todayStart.getTime());
-  const yesterdaySales = sales.data.filter((s) => at(s) >= yesterdayStart.getTime() && at(s) < todayStart.getTime());
-  const weekSales = sales.data.filter((s) => at(s) >= weekStart.getTime());
-  const monthSales = sales.data.filter((s) => at(s) >= monthStart.getTime());
+  const todaySales = branchSales.filter((s) => at(s) >= todayStart.getTime());
+  const yesterdaySales = branchSales.filter((s) => at(s) >= yesterdayStart.getTime() && at(s) < todayStart.getTime());
+  const weekSales = branchSales.filter((s) => at(s) >= weekStart.getTime());
+  const monthSales = branchSales.filter((s) => at(s) >= monthStart.getTime());
 
   const today = summarize(todaySales);
   const yesterday = summarize(yesterdaySales);
   const week = summarize(weekSales);
   const month = summarize(monthSales);
-  const monthNet = netProfit(monthSales, expenses.data);
+  const monthNet = netProfit(monthSales, branchExpenses);
   const vsYesterday = changePercent(today.revenue, yesterday.revenue);
 
-  const series = useMemo(() => dailySeries(sales.data, lastNDays(7)), [sales.data]);
-  const restock = useMemo(() => restockPriority(products, sales.data, 30).filter((r) => r.sold > 0), [products, sales.data]);
+  const series = useMemo(() => dailySeries(branchSales, lastNDays(7)), [branchSales]);
+  const restock = useMemo(() => restockPriority(products, branchSales, 30).filter((r) => r.sold > 0), [products, branchSales]);
   const stale = useMemo(() => staleProducts(products, 30), [products]);
   const best = useMemo(() => topProducts(monthSales, 5), [monthSales]);
-  const owed = debts.data.reduce((sum, s) => sum + saleDue(s), 0);
-  const debtors = new Set(debts.data.map((s) => s.customerPhone || s.customerName)).size;
+  const owed = branchDebts.reduce((sum, s) => sum + saleDue(s), 0);
+  const debtors = new Set(branchDebts.map((s) => s.customerPhone || s.customerName)).size;
 
   const loading = sales.loading || productsLoading;
-  const noData = !loading && products.length === 0 && sales.data.length === 0;
+  const noData = !loading && products.length === 0 && branchSales.length === 0;
 
   // What needs a person today, most urgent first. Empty means a quiet day.
   const attention: { key: string; href: string; icon: ComponentType<SVGProps<SVGSVGElement>>; tone: string; title: string; note: string }[] = [];
@@ -217,7 +222,7 @@ export default function DashboardPage() {
               <SectionTitle>ماذا تطلب في الشحنة القادمة</SectionTitle>
               <div className="surface p-3">
                 {/* Ranked by what actually sells, not just by what is low. */}
-                <RestockPanel products={products} sales={sales.data} />
+                <RestockPanel products={products} sales={branchSales} />
               </div>
             </section>
 

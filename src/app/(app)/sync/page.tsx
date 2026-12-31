@@ -36,7 +36,7 @@ export default function SyncPage() {
     if (!profile) return;
     setSending(true);
     try {
-      await syncOutbox(profile.uid);
+      await syncOutbox(profile.uid, profile.branchId ?? 'elobeid');
     } finally {
       setSending(false);
     }
@@ -116,7 +116,7 @@ export default function SyncPage() {
                     variant="ink"
                     size="sm"
                     disabled={!online}
-                    onClick={() => profile && void retryEntry(entry.id, profile.uid)}
+                    onClick={() => profile && void retryEntry(entry.id, profile.uid, profile.branchId ?? 'elobeid')}
                   >
                     أعد المحاولة
                   </Button>

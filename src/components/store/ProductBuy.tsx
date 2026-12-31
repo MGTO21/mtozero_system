@@ -25,11 +25,13 @@ export function ProductBuy({
   whatsapp,
   sizeGuide,
   category,
+  branchId = 'elobeid',
 }: {
   item: CatalogItem;
   whatsapp: string;
   sizeGuide: string;
   category: CategoryDef;
+  branchId?: 'elobeid' | 'omdurman';
 }) {
   const mounted = useMounted();
   const mySizes = useMySizes();
@@ -73,6 +75,7 @@ export function ProductBuy({
       document.getElementById('size-picker')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+    try { window.localStorage.setItem('mtozero-store-branch-v1', branchId); } catch {}
     addToCart({
       productId: item.id,
       name: item.name,

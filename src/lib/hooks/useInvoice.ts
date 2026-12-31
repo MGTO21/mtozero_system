@@ -5,12 +5,13 @@ import { makeReferralCode, useCustomers } from '@/lib/db/customers';
 import { useSettings } from '@/lib/db/settings';
 import { whatsappNumber } from '@/lib/format';
 import { buildInvoice, type InvoiceModel } from '@/lib/invoice';
-import type { Sale } from '@/lib/types';
+import type { BranchId, Sale } from '@/lib/types';
 
 /** Public card page for a phone — what the customer opens to check balance and code. */
-export function cardUrlFor(phone: string): string {
+export function cardUrlFor(phone: string, branchId: BranchId = 'elobeid'): string {
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
-  return `${origin}/card?p=${phone}`;
+  const branch = branchId === 'elobeid' ? '' : `&b=${encodeURIComponent(branchId)}`;
+  return `${origin}/card?p=${encodeURIComponent(phone)}${branch}`;
 }
 
 /**
@@ -31,9 +32,9 @@ export function useInvoice(sale: Sale | null): InvoiceModel | null {
     const phone = whatsappNumber(sale.customerPhone);
     let code: string | null = null;
     if (phone) {
-      const known = customers.find((c) => c.phone === phone);
-      code = known?.referralCode ?? makeReferralCode(sale.customerName?.trim() || 'عميل', phone);
+      const known = customers.find((c) => c.phone === phone && c.branchId === sale.branchId);
+      code = known?.referralCode ?? makeReferralCode(sale.customerName?.trim() || 'عميل', phone, sale.branchId);
     }
-    return buildInvoice(sale, settings, code, phone ? cardUrlFor(phone) : null);
+    return buildInvoice(sale, settings, code, phone ? cardUrlFor(phone, sale.branchId) : null);
   }, [sale, settings, customers]);
 }

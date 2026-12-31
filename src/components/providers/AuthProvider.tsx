@@ -10,7 +10,7 @@ import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/fires
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { auth, db, isFirebaseConfigured } from '@/lib/firebase';
 import { isNetworkError } from '@/lib/offline/write';
-import type { AppUser, Role } from '@/lib/types';
+import type { AppUser, BranchId, Role } from '@/lib/types';
 
 interface AuthState {
   firebaseUser: FirebaseUser | null;
@@ -57,8 +57,8 @@ function readCachedProfile(): AppUser | null {
 function writeCachedProfile(value: AppUser | null) {
   try {
     if (value) {
-      const { uid, name, email, role, canSeeProfit, isActive } = value;
-      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ uid, name, email, role, canSeeProfit, isActive }));
+      const { uid, name, email, role, branchId, canSeeProfit, isActive } = value;
+      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ uid, name, email, role, branchId, canSeeProfit, isActive }));
     } else {
       localStorage.removeItem(PROFILE_CACHE_KEY);
     }
@@ -129,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             name: fbUser.displayName || (fbUser.email ?? '').split('@')[0] || 'مستخدم',
             email: fbUser.email ?? '',
             role,
+            branchId: role === 'owner' ? null : ('elobeid' as BranchId),
             canSeeProfit: role === 'owner',
             isActive: true,
             createdAt: serverTimestamp(),
@@ -165,7 +166,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setProfile(null);
               setProfileError('تم إيقاف هذا الحساب. تواصل مع المالك.');
             } else {
-              const next = { ...data, uid: snap.id };
+              const next: AppUser = {
+                ...data,
+                uid: snap.id,
+                branchId: data.role === 'owner' ? null : (data.branchId ?? 'elobeid'),
+              };
               writeCachedProfile(next);
               setProfile(next);
               setProfileError(null);
@@ -216,10 +221,13 @@ export function useAuth(): AuthState {
 }
 
 /** Current actor stamped onto every write, for the activity log. */
-export function useActor(): { uid: string; name: string } {
+export function useActor(): { uid: string; name: string; branchId: BranchId } {
   const { profile, firebaseUser } = useAuth();
   return {
     uid: profile?.uid ?? firebaseUser?.uid ?? 'unknown',
     name: profile?.name ?? firebaseUser?.email ?? 'مستخدم',
+    // Until the owner branch switcher is implemented, central-owner operations
+    // remain explicitly bound to the original El Obeid branch.
+    branchId: profile?.branchId ?? 'elobeid',
   };
 }

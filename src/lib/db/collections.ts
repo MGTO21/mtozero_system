@@ -1,4 +1,11 @@
 export const COL = {
+  branches: 'branches',
+  branchProducts: 'branchProducts',
+  inventory: 'inventory',
+  stockTransfers: 'stockTransfers',
+  stockTransferEvents: 'stockTransferEvents',
+  branchAuditLogs: 'branchAuditLogs',
+  stockOperationReceipts: 'stockOperationReceipts',
   products: 'products',
   sales: 'sales',
   expenses: 'expenses',

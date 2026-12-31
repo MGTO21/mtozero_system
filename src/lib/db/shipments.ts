@@ -3,27 +3,31 @@
 import {
   collection,
   doc,
+  getDoc,
   orderBy,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
-import type { Shipment, ShipmentGroup, StockLot } from '@/lib/types';
+import type { BranchId, Shipment, ShipmentGroup, StockLot } from '@/lib/types';
 import { AppError, COL } from './collections';
 import { logActivity } from './activity';
-import { markApplied, normalizeStoredSizes, reconcileSize, wasApplied } from './products';
+import { applyStockOperation, markApplied, normalizeStoredSizes, reconcileSize } from './products';
 import { settle } from '@/lib/offline/write';
+import { receiveBranchInventory } from './branch-inventory';
 import type { ReceiveLineOp, ReceiveOp } from '@/lib/offline/outbox';
 
 export function mapShipment(id: string, raw: Record<string, unknown>): Shipment {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     code: String(raw.code ?? ''),
     name: String(raw.name ?? ''),
     supplier: (raw.supplier as string) || undefined,
@@ -40,6 +44,7 @@ export function mapShipment(id: string, raw: Record<string, unknown>): Shipment 
 export function mapShipmentGroup(id: string, raw: Record<string, unknown>): ShipmentGroup {
   return {
     id,
+    branchId: (raw.branchId as BranchId) ?? 'elobeid',
     name: String(raw.name ?? ''),
     note: (raw.note as string) || undefined,
     createdAt: (raw.createdAt as Timestamp) ?? null,
@@ -47,17 +52,33 @@ export function mapShipmentGroup(id: string, raw: Record<string, unknown>): Ship
 }
 
 export function useShipments() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<Shipment>(
-    () => query(collection(db(), COL.shipments), orderBy('arrivedAt', 'desc')),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.shipments),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('arrivedAt', 'desc'),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapShipment,
   );
 }
 
 export function useShipmentGroups() {
+  const { profile, isOwner } = useAuth();
+  const scopedBranch = profile && !isOwner && profile.branchId !== 'elobeid' ? profile.branchId : null;
   return useLiveQuery<ShipmentGroup>(
-    () => query(collection(db(), COL.shipmentGroups), orderBy('name')),
-    [],
+    () => profile
+      ? query(
+          collection(db(), COL.shipmentGroups),
+          ...(scopedBranch ? [where('branchId', '==', scopedBranch)] : []),
+          orderBy('name'),
+        )
+      : null,
+    [profile?.uid, isOwner, scopedBranch],
     mapShipmentGroup,
   );
 }
@@ -70,9 +91,12 @@ export function useShipmentGroups() {
  * since the shipments query orders by `arrivedAt` and so omits any document missing
  * that field.
  */
-function nextCode(existing: Shipment[], arrivedAt: Date): string {
+function nextCode(existing: Shipment[], arrivedAt: Date, branchId: BranchId): string {
   const year = arrivedAt.getFullYear();
-  const prefix = `SH-${year}-`;
+  // Preserve El Obeid's existing codes; other branches receive a stable prefix
+  // so their locally scoped history cannot generate a duplicate shop-wide code.
+  const branchPrefix = branchId === 'elobeid' ? '' : `${branchId.toUpperCase()}-`;
+  const prefix = `SH-${branchPrefix}${year}-`;
   const highest = existing
     .filter((s) => s.code.startsWith(prefix))
     .reduce((max, s) => Math.max(max, Number(s.code.slice(prefix.length)) || 0), 0);
@@ -82,15 +106,16 @@ function nextCode(existing: Shipment[], arrivedAt: Date): string {
 export async function createShipment(
   input: { name: string; supplier?: string; extraCost: number; arrivedAt: Date; note?: string },
   existing: Shipment[],
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<string> {
   if (!input.name.trim()) throw new AppError('اسم الشحنة مطلوب.');
   if (input.extraCost < 0) throw new AppError('تكاليف الشحن لا يمكن أن تكون سالبة.');
 
-  const code = nextCode(existing, input.arrivedAt);
+  const code = nextCode(existing, input.arrivedAt, actor.branchId);
   const created = doc(collection(db(), COL.shipments));
   await settle(setDoc(created, {
     code,
+    branchId: actor.branchId,
     name: input.name.trim(),
     supplier: input.supplier?.trim() || null,
     extraCost: input.extraCost,
@@ -109,8 +134,9 @@ export async function createShipment(
 export async function updateShipment(
   shipment: Shipment,
   patch: { name: string; supplier?: string; extraCost: number; note?: string },
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<void> {
+  if (shipment.branchId !== actor.branchId) throw new AppError('لا يمكن تعديل شحنة تابعة لفرع آخر.');
   // Same guards as creating: an edit must not be able to leave a shipment nameless
   // or with negative freight, which it could before.
   if (!patch.name.trim()) throw new AppError('اسم الشحنة مطلوب.');
@@ -135,16 +161,19 @@ export async function updateShipment(
 export async function groupShipments(
   name: string,
   shipmentIds: string[],
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<void> {
   if (!name.trim()) throw new AppError('اسم المجموعة مطلوب.');
   if (shipmentIds.length < 2) throw new AppError('اختر شحنتين على الأقل للدمج.');
 
-  // One batch for the group and its members: the grouping either lands whole or
-  // not at all, and it lands in the local cache straight away when offline.
+  if (new Set(shipmentIds).size !== shipmentIds.length) {
+    throw new AppError('يوجد تكرار في الشحنات المختارة.');
+  }
+  // Preserve the existing offline-first batch behavior. Firestore rules validate
+  // that every linked shipment and the new group belong to the same branch.
   const group = doc(collection(db(), COL.shipmentGroups));
   const batch = writeBatch(db());
-  batch.set(group, { name: name.trim(), createdAt: serverTimestamp() });
+  batch.set(group, { branchId: actor.branchId, name: name.trim(), createdAt: serverTimestamp() });
   for (const id of shipmentIds) {
     batch.update(doc(db(), COL.shipments, id), { groupId: group.id });
   }
@@ -153,7 +182,8 @@ export async function groupShipments(
   await logActivity(actor, 'grouped_shipments', `دمج ${shipmentIds.length} شحنات في "${name.trim()}"`);
 }
 
-export async function ungroupShipment(shipment: Shipment, actor: { uid: string; name: string }): Promise<void> {
+export async function ungroupShipment(shipment: Shipment, actor: { uid: string; name: string; branchId: BranchId }): Promise<void> {
+  if (shipment.branchId !== actor.branchId) throw new AppError('لا يمكن تعديل شحنة تابعة لفرع آخر.');
   await settle(updateDoc(doc(db(), COL.shipments, shipment.id), { groupId: null }));
   await logActivity(actor, 'grouped_shipments', `أخرج الشحنة "${shipment.name}" من مجموعتها`);
 }
@@ -199,8 +229,15 @@ export function prepareReceiveLines(lines: ReceiveLine[]): ReceiveLine[] {
 export async function applyReceive(
   opId: string,
   op: ReceiveOp,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId: BranchId },
 ): Promise<{ received: number }> {
+  const shipmentSnap = await getDoc(doc(db(), COL.shipments, op.shipmentId));
+  if (!shipmentSnap.exists()) throw new AppError('الشحنة المرتبطة بالاستلام غير موجودة.');
+  const shipmentBranchId = (shipmentSnap.data().branchId as BranchId) ?? 'elobeid';
+  if (shipmentBranchId !== actor.branchId) {
+    throw new AppError('لا يمكن استلام شحنة تابعة لفرع آخر.');
+  }
+
   const byProduct = new Map<string, ReceiveLine[]>();
   for (const line of op.lines) {
     byProduct.set(line.productId, [...(byProduct.get(line.productId) ?? []), line]);
@@ -209,43 +246,65 @@ export async function applyReceive(
   let received = 0;
   let firstError: unknown = null;
 
+  if (actor.branchId !== 'elobeid') {
+    received = await receiveBranchInventory(
+      actor.branchId,
+      opId,
+      op.shipmentId,
+      op.receivedAt,
+      actor.uid,
+      op.lines.map((line) => ({
+        productId: line.productId,
+        size: line.size,
+        qty: line.qty,
+        costPrice: line.costPrice,
+      })),
+    );
+    for (const [productId, productLines] of byProduct) {
+      const productReceived = productLines.reduce((sum, line) => sum + line.qty, 0);
+      await logActivity(
+        actor,
+        'received_stock',
+        `استلم ${productReceived} قطعة من "${productLines[0]!.productName}" ضمن الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
+        `receive_${opId}_${productId}`,
+      );
+    }
+    return { received };
+  }
+
   for (const [productId, productLines] of byProduct) {
     try {
-      const applied = await runTransaction(db(), async (tx) => {
-        const ref = doc(db(), COL.products, productId);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new AppError(`المنتج "${productLines[0]!.productName}" غير موجود.`);
-        const data = snap.data();
-        if (wasApplied(data, opId)) return false;
-
-        // Normalized rather than raw: a size stored before lot tracking has no
-        // `lots`, and reconciling it from an empty list would zero its stock —
-        // including the sizes this delivery does not touch, since the whole
-        // `sizes` array is rewritten below.
-        const next = normalizeStoredSizes(data);
-
-        for (const line of productLines) {
-          const index = next.findIndex((s) => s.size === line.size);
-          const lot: StockLot = {
-            shipmentId: op.shipmentId,
-            qty: line.qty,
-            costPrice: line.costPrice,
-            receivedAt: op.receivedAt,
-          };
-          if (index === -1) {
-            next.push(reconcileSize({ size: line.size, qty: 0, lots: [lot] }));
-          } else {
-            next[index] = reconcileSize({ ...next[index]!, lots: [...next[index]!.lots, lot] });
+      const applied = await applyStockOperation(
+        opId, productId, 'shipment_receive', actor.uid, (data) => {
+          const next = normalizeStoredSizes(data);
+          for (const line of productLines) {
+            const index = next.findIndex((s) => s.size === line.size);
+            const lot: StockLot = {
+              shipmentId: op.shipmentId,
+              qty: line.qty,
+              costPrice: line.costPrice,
+              receivedAt: op.receivedAt,
+            };
+            if (index === -1) next.push(reconcileSize({ size: line.size, qty: 0, lots: [lot] }));
+            else next[index] = reconcileSize({ ...next[index]!, lots: [...next[index]!.lots, lot] });
           }
-        }
+          return { sizes: next, appliedOps: markApplied(data, opId) };
+        },
+      );
 
-        tx.update(ref, { sizes: next, appliedOps: markApplied(data, opId), updatedAt: serverTimestamp() });
-        return true;
-      });
-
-      // Counted outside the transaction body: Firestore retries that body on
-      // contention, which would otherwise count the same pieces twice.
-      if (applied) received += productLines.reduce((sum, l) => sum + l.qty, 0);
+      // Count and log outside the transaction body: Firestore may retry the
+      // callback. A stable per-product activity id also prevents duplicate
+      // audit entries when two devices replay the same receive operation.
+      const productReceived = productLines.reduce((sum, l) => sum + l.qty, 0);
+      if (applied) received += productReceived;
+      // Re-issue the deterministic best-effort audit write on replay. Activity
+      // logging is fire-and-forget and is not part of stock transaction atomicity.
+      await logActivity(
+        actor,
+        'received_stock',
+        `استلم ${productReceived} قطعة من "${productLines[0]!.productName}" ضمن الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
+        `receive_${opId}_${productId}`,
+      );
     } catch (err) {
       // Keep going: the other products of the delivery still land, and the
       // operation stays queued so the failed one is retried.
@@ -253,13 +312,6 @@ export async function applyReceive(
     }
   }
 
-  if (received > 0) {
-    await logActivity(
-      actor,
-      'received_stock',
-      `استلم ${received} قطعة من الشحنة "${op.shipmentName}" (${op.shipmentCode})`,
-    );
-  }
   if (firstError) throw firstError;
   return { received };
 }

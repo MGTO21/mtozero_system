@@ -13,6 +13,7 @@ import { cleanCustomer, deliveryFeeFor, newOrderId, type OrderRequest } from './
  */
 
 export interface OrderInput {
+  branchId: 'elobeid' | 'omdurman';
   items: OrderItem[];
   fulfilment: 'delivery' | 'pickup';
   promoCode: string;
@@ -87,6 +88,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   const id = retryOf ?? newOrderId();
   const request: OrderRequest = {
     id,
+    branchId: input.branchId,
     items: input.items.map((i) => ({ productId: i.productId, size: i.size, qty: i.qty })),
     fulfilment: input.fulfilment,
     promoCode: input.promoCode,
@@ -96,6 +98,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   if (saved) {
     // The server's copy: prices from the live catalog, the phone as stored.
     return toOrder(id, {
+      branchId: saved.branchId === 'omdurman' ? 'omdurman' : 'elobeid',
       number: String(saved.number ?? invoiceNumber(id)),
       status: 'new',
       items: (saved.items as OrderItem[]) ?? [],
@@ -114,6 +117,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
   const deliveryFee = deliveryFeeFor(config, subtotal, input.fulfilment);
   throw new OrderNotSentError(
     toOrder(id, {
+      branchId: input.branchId,
       number: invoiceNumber(id),
       status: 'new',
       items,
@@ -129,7 +133,7 @@ export async function placeOrder(input: OrderInput, config: StoreConfig, retryOf
 
 /** The WhatsApp message the customer sends the shop, with every detail. */
 export function orderWhatsappText(order: StoreOrder, trackUrl: string): string {
-  const lines = [`طلب جديد من الموقع — رقم ${order.number}`, ''];
+  const lines = [`طلب جديد من الموقع — رقم ${order.number}`, `الفرع: ${order.branchId === 'omdurman' ? 'أم درمان' : 'الأبيض'}`, ''];
   for (const i of order.items) {
     lines.push(`• ${i.name} — مقاس ${i.size} × ${i.qty} = ${(i.price * i.qty).toLocaleString('en-US')} ج`);
   }
