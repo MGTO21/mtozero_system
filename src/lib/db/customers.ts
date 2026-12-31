@@ -155,15 +155,29 @@ async function referralRequest<T>(body: Record<string, unknown>): Promise<T> {
   const user = auth().currentUser;
   if (!user) throw new AppError('سجّل الدخول أولاً لإكمال الإحالة.');
   const token = await user.getIdToken();
-  const response = await fetch('/api/referrals', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
-    cache: 'no-store',
-  });
-  const payload = await response.json() as { error?: string } & T;
-  if (!response.ok) throw new AppError(payload.error || 'تعذّر التحقق من كود الإحالة.');
-  return payload;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch('/api/referrals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+      });
+    } catch {
+      if (attempt === 2) throw new AppError('تعذّر الاتصال بخدمة الإحالات. أعد المحاولة بعد استقرار الاتصال.');
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      continue;
+    }
+    const payload = await response.json() as { error?: string } & T;
+    if (response.ok) return payload;
+    if (response.status >= 500 && attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      continue;
+    }
+    throw new AppError(payload.error || 'تعذّر إكمال عملية الإحالة.');
+  }
+  throw new AppError('تعذّر إكمال عملية الإحالة. أعد المحاولة.');
 }
 
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
