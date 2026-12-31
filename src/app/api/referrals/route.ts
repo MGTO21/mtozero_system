@@ -9,7 +9,7 @@ const json = (body: unknown, status = 200) =>
 type Actor = { uid: string; name: string; role: string; branchId: string | null };
 
 async function authenticate(req: Request): Promise<Actor | null> {
-  const token = req.headers.get('authorization')?.replace(/^Bearer\\s+/i, '');
+  const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
   if (!token || !apiKey || !adminConfigured()) return null;
   const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
