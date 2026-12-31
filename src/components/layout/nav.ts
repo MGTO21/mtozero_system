@@ -66,6 +66,7 @@ export const NAV: NavItem[] = [
   { href: '/activity', label: 'سجل النشاط', icon: IconHistory, section: 'admin', ownerOnly: true },
   { href: '/team', label: 'الفريق', icon: IconUsers, section: 'admin', ownerOnly: true },
   { href: '/settings', label: 'إعدادات المتجر', icon: IconStore, section: 'admin', ownerOnly: true },
+  { href: '/backup', label: 'نسخة احتياطية', icon: IconHistory, section: 'admin', ownerOnly: true },
 
   { href: '/sync', label: 'عمليات بدون شبكة', icon: IconQueue, section: 'admin', hidden: true },
   { href: '/migrate', label: 'نقل المتجر', icon: IconStore, section: 'admin', ownerOnly: true, hidden: true },
