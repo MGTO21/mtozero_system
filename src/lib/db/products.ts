@@ -441,17 +441,25 @@ export async function createProduct(
   }
 
   const gallery = await writeGallery(ref.id, input);
-  if ((actor.branchId ?? 'elobeid') === 'elobeid') {
-    const batch = writeBatch(db());
+  const branchId = actor.branchId ?? 'elobeid';
+  const batch = writeBatch(db());
+  if (branchId === 'elobeid') {
     batch.set(ref, { ...payload, sizes: [], stockMoved: true, gallery });
     batch.set(doc(db(), elobeidStockPath(ref.id)), {
       branchId: 'elobeid', productId: ref.id, sizes: payload.sizes, reservedBySize: {},
       appliedOps: [], updatedAt: serverTimestamp(),
     });
-    await settle(batch.commit());
   } else {
-    await settle(setDoc(ref, { ...payload, gallery }));
+    // Product identity and cost are central; opening quantities belong only to
+    // the branch whose employee created the product. Never seed products.sizes
+    // with a non-El Obeid branch's stock.
+    batch.set(ref, { ...payload, sizes: [], gallery });
+    batch.set(doc(db(), COL.inventory, `${branchId}__${ref.id}`), {
+      branchId, productId: ref.id, sizes: payload.sizes, reservedBySize: {},
+      appliedOps: [], updatedAt: serverTimestamp(),
+    });
   }
+  await settle(batch.commit());
   await logActivity(actor, 'added_product', `أضاف المنتج "${payload.name}"`);
   return { id: ref.id, warning };
 }
