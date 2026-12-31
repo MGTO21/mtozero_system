@@ -157,6 +157,16 @@ export default function BranchDataMigrationPage() {
                   <div key={`cross-${index}`} className="px-3 py-2.5 text-[0.8rem]">
                     <p className="font-bold text-fg">آخر الرقم {row.phoneSuffix} — عميل مستقل في أكثر من فرع (مسموح)</p>
                     <p className="mt-1 text-fg-3">{row.branchIds.join('، ')} · {num(row.customerIds.length)} سجلات</p>
+                    <div className="mt-2 space-y-2">
+                      {row.customers.map((customer) => (
+                        <div key={customer.id} className="rounded-lg border border-line bg-panel p-2">
+                          <p className="font-bold text-fg">{customer.name} · {customer.phone}</p>
+                          <p className="mt-1 break-all font-mono text-[0.68rem] text-fg-3">ID: {customer.id}</p>
+                          <p className="mt-1 text-fg-3">كود: {customer.referralCode || '—'} · الطلبات: {num(customer.totalOrders)} · المشتريات: {num(customer.totalSpent)} ج · الرصيد: {num(customer.creditBalance)} ج</p>
+                          <p className="mt-1 break-all text-fg-3">أحيل بواسطة: {customer.referredBy || 'لا يوجد'}</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ))}
                 {preview.duplicatePhonesWithinBranch.map((row, index) => (
@@ -177,6 +187,16 @@ export default function BranchDataMigrationPage() {
                   <div key={row.code} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[0.8rem]">
                     <span dir="ltr" className="font-mono font-bold">{row.code}</span>
                     <span className="text-fg-3">{num(row.customerIds.length)} عملاء</span>
+                    <div className="mt-2 w-full space-y-2">
+                      {row.customers.map((customer) => (
+                        <div key={customer.id} className="rounded-lg border border-line bg-panel p-2 text-right">
+                          <p className="font-bold text-fg">{customer.name} · {customer.phone}</p>
+                          <p className="mt-1 break-all font-mono text-[0.68rem] text-fg-3">ID: {customer.id}</p>
+                          <p className="mt-1 text-fg-3">الفرع: {customer.branchId} · الطلبات: {num(customer.totalOrders)} · المشتريات: {num(customer.totalSpent)} ج · الرصيد: {num(customer.creditBalance)} ج</p>
+                          <p className="mt-1 text-fg-3">كود العميل: {customer.referralCode || '—'} · أحيل بواسطة: {customer.referredBy || 'لا يوجد'}</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>
