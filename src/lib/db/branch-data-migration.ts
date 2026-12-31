@@ -52,6 +52,15 @@ export interface BranchDataMigrationPreview {
   referralsMissingReferred: number;
   referralsMissingBranchAttribution: number;
   referralsBranchMismatch: number;
+  referralAttributionIssues: Array<{
+    id: string;
+    referrerId: string;
+    referredId: string;
+    referrerBranchId: string;
+    referredBranchId: string;
+    missingReferrerBranchId: boolean;
+    missingReferredBranchId: boolean;
+  }>;
   transfersInvalidBranchReferences: number;
   transferEventsInvalidBranchReferences: number;
   inventoryIdentityMismatches: number;
@@ -219,6 +228,7 @@ export async function previewBranchDataMigration(
   let referralsMissingReferred = 0;
   let referralsMissingBranchAttribution = 0;
   let referralsBranchMismatch = 0;
+  const referralAttributionIssues: BranchDataMigrationPreview['referralAttributionIssues'] = [];
   let transfersInvalidBranchReferences = 0;
   let transferEventsInvalidBranchReferences = 0;
   let inventoryIdentityMismatches = 0;
@@ -235,10 +245,34 @@ export async function previewBranchDataMigration(
     const referredBranch = branchByCustomer.get(referredId);
     if (!referrerBranch) referralsMissingReferrer++;
     if (!referredBranch) referralsMissingReferred++;
-    if (!('referrerBranchId' in raw) || !('referredBranchId' in raw)) referralsMissingBranchAttribution++;
+    const missingReferrerBranchId = !('referrerBranchId' in raw) || !raw.referrerBranchId;
+    const missingReferredBranchId = !('referredBranchId' in raw) || !raw.referredBranchId;
+    if (missingReferrerBranchId || missingReferredBranchId) {
+      referralsMissingBranchAttribution++;
+      referralAttributionIssues.push({
+        id: doc.id,
+        referrerId,
+        referredId,
+        referrerBranchId: referrerBranch ?? 'غير موجود',
+        referredBranchId: referredBranch ?? 'غير موجود',
+        missingReferrerBranchId,
+        missingReferredBranchId,
+      });
+    }
     if ((referrerBranch && raw.referrerBranchId && raw.referrerBranchId !== referrerBranch)
       || (referredBranch && raw.referredBranchId && raw.referredBranchId !== referredBranch)) {
       referralsBranchMismatch++;
+      if (!referralAttributionIssues.some((issue) => issue.id === doc.id)) {
+        referralAttributionIssues.push({
+          id: doc.id,
+          referrerId,
+          referredId,
+          referrerBranchId: referrerBranch ?? 'غير موجود',
+          referredBranchId: referredBranch ?? 'غير موجود',
+          missingReferrerBranchId: false,
+          missingReferredBranchId: false,
+        });
+      }
     }
   }
 
@@ -337,6 +371,7 @@ export async function previewBranchDataMigration(
     referralsMissingReferred,
     referralsMissingBranchAttribution,
     referralsBranchMismatch,
+    referralAttributionIssues,
     transfersInvalidBranchReferences,
     transferEventsInvalidBranchReferences,
     inventoryIdentityMismatches,

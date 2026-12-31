@@ -4,7 +4,6 @@ import {
   collection,
   doc,
   getDocs,
-  limit,
   orderBy,
   or,
   query,
@@ -136,16 +135,32 @@ export async function findCustomerByPhone(
       ...(branchId !== 'elobeid' ? [where('branchId', '==', branchId)] : []),
     ),
   );
-  const match = snap.docs.find((item) => mapCustomer(item.id, item.data()).branchId === branchId);
-  return match ? mapCustomer(match.id, match.data()) : null;
+  const matches = snap.docs
+    .map((item) => mapCustomer(item.id, item.data()))
+    .filter((customer) => customer.branchId === branchId)
+    .sort((a, b) => b.totalOrders - a.totalOrders || b.totalSpent - a.totalSpent);
+  const bestMatch = matches[0];
+  const secondMatch = matches[1];
+  if (!bestMatch) return null;
+  // Legacy duplicate phone records exist in some shops. Prefer the record with
+  // the strongest purchase history; never silently choose between equal records.
+  if (secondMatch
+    && bestMatch.totalOrders === secondMatch.totalOrders
+    && bestMatch.totalSpent === secondMatch.totalSpent) {
+    throw new AppError('يوجد أكثر من سجل لهذا الرقم داخل الفرع، وبيانات المبيعات لا تحدد السجل الصحيح. راجع تكرار العميل قبل إكمال البيع.');
+  }
+  return bestMatch;
 }
 
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
   const trimmed = code.trim().toUpperCase();
   if (!trimmed) return null;
   const snap = await getDocs(
-    query(collection(db(), COL.customers), where('referralCode', '==', trimmed), limit(1)),
+    query(collection(db(), COL.customers), where('referralCode', '==', trimmed)),
   );
+  if (snap.docs.length > 1) {
+    throw new AppError('كود الإحالة مكرر في أكثر من سجل. لا يمكن اعتماد الإحالة حتى تتم مراجعة الكود.');
+  }
   const first = snap.docs[0];
   return first ? mapCustomer(first.id, first.data()) : null;
 }
