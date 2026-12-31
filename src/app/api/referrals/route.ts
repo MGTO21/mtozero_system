@@ -90,7 +90,6 @@ export async function POST(req: Request) {
             referredName: String(referred.name ?? 'عميل'),
             reward,
             card: { phone: String(referrer.phone ?? ''), branchId: referrerBranch, name: String(referrer.name ?? 'عميل'), referralCode: String(referrer.referralCode ?? ''), creditBalance: Number(referrer.creditBalance ?? 0) + reward, creditEarned: Number(referrer.creditEarned ?? 0) + reward, referralCount: Number(referrer.referralCount ?? 0) + 1 },
-            card: { phone: String(referrer.phone ?? ''), branchId: referrerBranch, name: String(referrer.name ?? 'عميل'), referralCode: String(referrer.referralCode ?? ''), creditBalance: Number(referrer.creditBalance ?? 0) + reward, creditEarned: Number(referrer.creditEarned ?? 0) + reward, referralCount: Number(referrer.referralCount ?? 0) + 1 },
           },
           writes: [
             {
