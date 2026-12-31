@@ -67,7 +67,11 @@ export default function BackupPage() {
         collectionCount: exported,
         documentCount: total,
         failedCollections: failed,
-        excludedCollections: ['cards (Firestore rules prohibit collection listing)'],
+        excludedCollections: [
+          'cards (Firestore rules prohibit collection listing)',
+          'websiteReservations (Firestore rules prohibit collection listing)',
+          'document subcollections (not traversed by this exporter)',
+        ],
         consistency: 'best-effort sequential client export; not an atomic Firestore snapshot',
         collections: data,
       };
@@ -79,7 +83,8 @@ export default function BackupPage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      // Keep the object URL alive long enough for mobile browsers to start the download.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setResult({ total, exported, failed });
       setStatus(failed.length ? 'اكتمل التصدير جزئياً. راجع المجموعات التي تعذرت قراءتها.' : 'اكتمل تصدير كل المجموعات المدرجة.');
     } catch (error) {
@@ -97,7 +102,7 @@ export default function BackupPage() {
       <div className="surface mb-4 space-y-2 border border-warn/50 p-4 text-sm leading-relaxed text-fg-2">
         <p className="font-extrabold text-fg">اقرأ قبل البدء</p>
         <p>أوقف البيع والتعديلات على جميع الأجهزة أثناء التصدير لتقليل اختلاف البيانات بين المجموعات.</p>
-        <p>هذا تصدير منطقي متسلسل من حساب المالك، وليس لقطة ذرية أو نسخة مُدارة من Google. لا يشمل مجموعة cards لأن قواعد Firestore تمنع سردها، ولا يشمل المجموعات الفرعية داخل المستندات.</p>
+        <p>هذا تصدير منطقي متسلسل من حساب المالك، وليس لقطة ذرية أو نسخة مُدارة من Google. لا يشمل مجموعتي cards وwebsiteReservations لأن قواعد Firestore تمنع سردهما، ولا يشمل المجموعات الفرعية داخل المستندات.</p>
         <p>احتفظ بالملف في مكان آمن؛ فهو يحتوي بيانات عملاء وموظفين وعمليات مالية. لا ترسله في مجموعات أو تشاركه علناً.</p>
         <p>إن تعذرت قراءة أي مجموعة، سيُذكر اسمها في التقرير ولن نعتبر النسخة كاملة.</p>
       </div>
