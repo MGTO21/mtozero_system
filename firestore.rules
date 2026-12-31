@@ -453,8 +453,6 @@ service cloud.firestore {
     /* ---------- customers ---------- */
     match /customers/{customerId} {
       // Every new customer is created inside the authenticated actor's branch.
-      // A cross-branch referrer wallet can change only alongside a new matching
-      // referral record in the same transaction (validated below with getAfter).
       // Employees can read only their own branch's customer records. El Obeid
       // remains temporarily broad until its legacy records are safely backfilled.
       allow read: if (resource == null && member()) || isOwner() || (member() && (myBranch() == 'elobeid' || canAccessBranch(dataBranch(resource.data))));
@@ -644,8 +642,7 @@ service cloud.firestore {
           || myBranch() == 'elobeid'
           || resource.data.referrerBranchId == myBranch()
           || resource.data.referredBranchId == myBranch());
-      // A referral record must point to the actual first sale of the referred customer.
-      // This keeps the cross-branch reward path without allowing arbitrary referral rows.
+      // Referral history is immutable and award creation is server-only.
       // Referral awards are written only by the authenticated server transaction.
       // Browser clients may read branch-relevant history but cannot mint rewards.
       allow create, update, delete: if false;
