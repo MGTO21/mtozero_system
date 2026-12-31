@@ -19,6 +19,7 @@ const orderPage = read('../src/app/(app)/orders/page.tsx');
 const orderRoute = read('../src/app/api/orders/route.ts');
 const orderModel = read('../src/lib/store/order-model.ts');
 const admin = read('../src/lib/social/admin.ts');
+const referralRoute = read('../src/app/api/referrals/route.ts');
 const indexes = JSON.parse(read('../firestore.indexes.json'));
 
 function section(source, start, end) {
@@ -97,12 +98,15 @@ test('branch-filtered operational queries have composite indexes', () => {
   assert.match(expenses, /where\('branchId', '==', scopedBranch\)/);
 });
 
-test('cross-branch wallet updates require a new matching referral in the same transaction', () => {
-  assert.match(customerRules, /lastReferralSaleId is string/);
-  assert.match(customerRules, /!exists\([\s\S]*referrals\/\$\(request\.resource\.data\.lastReferralSaleId\)\)/);
-  assert.match(customerRules, /getAfter\([\s\S]*referrals\/\$\(request\.resource\.data\.lastReferralSaleId\)\)[\s\S]*\.data\.referrerId == customerId/);
-  assert.match(customerRules, /request\.resource\.data\.creditBalance == resource\.data\.creditBalance \+ getAfter/);
-  assert.match(customers, /lastReferralSaleId: saleId/);
+test('cross-branch customer data is branch-read-scoped and referral awards are server-only', () => {
+  assert.match(customerRules, /myBranch\(\) == 'elobeid' \|\| canAccessBranch\(dataBranch\(resource\.data\)\)/);
+  assert.match(customerRules, /allow create, update, delete: if false/);
+  assert.match(referralRoute, /accounts:lookup/);
+  assert.match(referralRoute, /queryAdminDocuments\('customers', 'referralCode', 'EQUAL'/);
+  assert.match(referralRoute, /transactDocuments/);
+  assert.match(referralRoute, /lastReferralSaleId/);
+  assert.match(customers, /action: 'lookup'/);
+  assert.match(customers, /action: 'award'/);
 });
 
 test('shipment and stock-count history hooks are branch-filtered for new branches', () => {
