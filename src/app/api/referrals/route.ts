@@ -62,7 +62,7 @@ export async function POST(req: Request) {
     const referredSnapshot = await readDocument('customers', customerId);
     const referrerId = String(referredSnapshot?.referredBy ?? '');
     if (!referrerId || !/^[A-Za-z0-9_-]{1,128}$/.test(referrerId)) return json({ awarded: false });
-    const details = await transactDocuments<null | { referrerName: string; referredName: string; reward: number }>(
+    const details = await transactDocuments<null | { referrerName: string; referredName: string; reward: number; card: { phone: string; branchId: string; name: string; referralCode: string; creditBalance: number; creditEarned: number; referralCount: number } }>(
       [`sales/${saleId}`, `customers/${customerId}`, `customers/${referrerId}`, 'settings/shop', `referrals/${saleId}`],
       (docs) => {
         const sale = docs.get(`sales/${saleId}`)?.data;
