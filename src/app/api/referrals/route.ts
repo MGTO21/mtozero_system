@@ -1,4 +1,4 @@
-import { adminConfigured, readDocument, transactDocuments } from '@/lib/social/admin';
+import { adminConfigured, queryAdminDocuments, readDocument, transactDocuments } from '@/lib/social/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   if (body.action === 'lookup') {
     const code = String(body.code ?? '').trim().toUpperCase();
     if (!code || code.length > 32) return json({ error: 'كود الإحالة غير صحيح.' }, 400);
-    const matches = await (await import('@/lib/social/admin')).queryAdminDocuments('customers', 'referralCode', 'EQUAL', code, 2);
+    const matches = await queryAdminDocuments('customers', 'referralCode', 'EQUAL', code, 2);
     if (matches.length > 1) return json({ error: 'كود الإحالة مكرر. لا يمكن اعتماد الإحالة حتى تتم مراجعة الكود.' }, 409);
     const match = matches[0];
     if (!match) return json({ customer: null });
