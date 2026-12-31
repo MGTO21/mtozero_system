@@ -251,6 +251,16 @@ test('public order API bounds request size and rejects invalid fulfilment or lin
 });
 
 
+test('public website checkout rate-limits successful orders per hashed client IP', () => {
+  assert.match(orderRoute, /createHash\('sha256'\)\.update\(clientIp\)/);
+  assert.match(orderRoute, /websiteOrderRateLimits/);
+  assert.match(orderRoute, /RATE_LIMIT_WINDOW_MS = 15 \* 60 \* 1000/);
+  assert.match(orderRoute, /MAX_ORDERS_PER_WINDOW = 10/);
+  assert.match(orderRoute, /if \(previousCount >= MAX_ORDERS_PER_WINDOW\)/);
+  assert.match(orderRoute, /if \(existing\) return \{ result: \{ existing \}, writes: \[\] \}/);
+  assert.match(orderRoute, /updateMask: \['windowStartMs', 'count', 'updatedAt'\]/);
+});
+
 test('website checkout requires branch and atomically reserves branch stock at branch price', () => {
   assert.match(orderRoute, /body\.branchId !== 'elobeid' && body\.branchId !== 'omdurman'/);
   assert.match(orderRoute, /branchProducts\/\$\{branchId\}__/);
