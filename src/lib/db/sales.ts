@@ -749,7 +749,7 @@ export async function recordSale(
 
   if (pendingCard.value) publishCard(pendingCard.value.phone, pendingCard.value.fields, pendingCard.value.branchId);
 
-  if (!result.alreadyApplied && input.customerId) {
+  if (input.customerId) {
     // Referral credit is granted only after the sale transaction commits. A referral
     // service outage must never turn a completed sale into a reported sale failure.
     try {
