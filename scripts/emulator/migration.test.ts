@@ -71,6 +71,7 @@ beforeEach(async () => {
     'branches/omdurman': { id: 'omdurman', name: 'أم درمان', city: 'أم درمان', isActive: true },
     'storefront/config': { acceptingOrders: true, pickupEnabled: true },
     'catalog/shoe': { name: 'جزمة', price: 100, listed: true, sizes: [] },
+    'shipments/shipment-1': { branchId: 'elobeid', code: 'SH-TEST-1', name: 'شحنة اختبار', createdBy: 'boss' },
     'products/shoe': product([row('42', lot(2, 30, 1), lot(1, 50, 2))], { appliedOps: ['old-op'] }),
     'branchProducts/omdurman__shoe': { branchId: 'omdurman', productId: 'shoe', sellPrice: 130, lowStockThreshold: 1, isAvailable: true },
   });
@@ -204,7 +205,7 @@ test('after the move every stock path uses inventory and the old copy stays froz
   assert.equal(units(await elobeid(), '42'), 2);
   await app.recordReturn('counter', 0, 1, 'مقاس', seller(), { id: 'back', at: Date.now(), replay: false });
   assert.equal(units(await elobeid(), '42'), 3);
-  const adjust = () => app.applyAdjust('adjust1', { kind: 'adjust', productId: 'shoe', productName: 'جزمة', costPrice: 40, lines: [{ size: '42', delta: 2 }] }, seller());
+  const adjust = () => app.applyAdjust('adjust1', { kind: 'adjust', productId: 'shoe', productName: 'جزمة', costPrice: 40, lines: [{ size: '42', delta: 2, remove: false }] }, seller());
   await adjust();
   await adjust();
   assert.equal(units(await elobeid(), '42'), 5);
