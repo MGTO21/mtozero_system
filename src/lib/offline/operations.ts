@@ -54,6 +54,7 @@ export interface Submitted {
  */
 async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingStock | void> {
   const options = { id: entry.id, at: entry.at, replay };
+  const actor: Actor = { ...entry.actor, branchId: entry.branchId };
   const op = entry.op;
 
   switch (op.kind) {
@@ -80,29 +81,29 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
         channel: op.channel,
         note: op.note,
       };
-      const result = await recordSale(input, entry.actor, options);
+      const result = await recordSale(input, actor, options);
 
       // Best-effort and itself idempotent: a missing reward can be re-granted,
       // a failed sale cannot.
       if (customer) {
-        void awardReferralIfDue(customer.id, entry.id, op.referralReward, entry.actor).catch(() => undefined);
+        void awardReferralIfDue(customer.id, entry.id, op.referralReward, actor).catch(() => undefined);
       }
       return result.remaining;
     }
     case 'payment':
-      return recordPayment(op.saleId, op.amount, entry.actor, options);
+      return recordPayment(op.saleId, op.amount, actor, options);
     case 'return':
-      return recordReturn(op.saleId, op.itemIndex, op.qty, op.reason, entry.actor, options);
+      return recordReturn(op.saleId, op.itemIndex, op.qty, op.reason, actor, options);
     case 'receive':
-      await applyReceive(entry.id, op, entry.actor);
+      await applyReceive(entry.id, op, actor);
       return;
     case 'count':
-      return applyCount(entry.id, op, entry.actor, entry.at);
+      return applyCount(entry.id, op, actor, entry.at);
     case 'adjust':
-      if (entry.actor.branchId !== 'elobeid') {
+      if (entry.branchId !== 'elobeid') {
         throw new AppError('تعديل المخزون لهذا الفرع غير مفعّل بعد. مسار التعديل الحالي ما زال يستخدم مخزون المنتجات المشترك.');
       }
-      return applyAdjust(entry.id, op, entry.actor);
+      return applyAdjust(entry.id, op, actor);
   }
 }
 
