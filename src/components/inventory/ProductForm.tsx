@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useActor } from '@/components/providers/AuthProvider';
+import { useActor, useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button, IconButton } from '@/components/ui/Button';
 import { IconImage, IconPlus, IconTrash, IconX } from '@/components/ui/Icons';
@@ -70,6 +70,7 @@ const SIZE_PRESETS: Record<SizeKind, { label: string; sizes: string[] }[]> = {
 
 export function ProductForm({ open, onClose, product }: Props) {
   const actor = useActor();
+  const { canSeeProfit } = useAuth();
   const toast = useToast();
   const { categories } = useCategories();
   const [form, setForm] = useState<ProductInput>(EMPTY);
@@ -354,21 +355,23 @@ export function ProductForm({ open, onClose, product }: Props) {
             />
           </div>
 
-          <div>
-            <label className="label" htmlFor="p-cost">
-              سعر التكلفة *
-            </label>
-            <input
-              id="p-cost"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              className="field tnum text-num font-bold"
-              value={form.costPrice || ''}
-              onChange={(e) => patch({ costPrice: Number(e.target.value) || 0 })}
-              placeholder="0"
-            />
-          </div>
+          {canSeeProfit ? (
+            <div>
+              <label className="label" htmlFor="p-cost">
+                سعر التكلفة *
+              </label>
+              <input
+                id="p-cost"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                className="field tnum text-num font-bold"
+                value={form.costPrice || ''}
+                onChange={(e) => patch({ costPrice: Number(e.target.value) || 0 })}
+                placeholder="0"
+              />
+            </div>
+          ) : null}
 
           <div>
             <label className="label" htmlFor="p-sell">
@@ -386,7 +389,7 @@ export function ProductForm({ open, onClose, product }: Props) {
             />
           </div>
 
-          {form.sellPrice > 0 ? (
+          {canSeeProfit && form.sellPrice > 0 ? (
             <div className="surface-sunken flex items-center justify-between px-3.5 py-2.5 sm:col-span-2">
               <span className="text-[0.8rem] font-bold text-fg-2">ربح القطعة الواحدة</span>
               <span className="flex items-baseline gap-2">
