@@ -130,6 +130,11 @@ test('new branch product creation stores opening stock only in the creator branc
   assert.match(create, /branchId, productId: ref\.id, sizes: payload\.sizes/);
 });
 
+test('non-El Obeid product edits do not write central prices or cost', () => {
+  assert.match(products, /const canEditCentralPrice = \(actor\.branchId \?\? 'elobeid'\) === 'elobeid'/);
+  assert.match(products, /\.\.\.\(canEditCentralPrice \? \{ costPrice: input\.costPrice, sellPrice: input\.sellPrice \} : \{\}\)/);
+});
+
 test('product screens and edits use the employee branch inventory', () => {
   assert.match(products, /const scopedBranch = !!profile && !isOwner \? branchId : null/);
   assert.match(products, /where\('branchId', '==', stockBranch\)/);
