@@ -22,6 +22,9 @@ type DuplicateCustomerSummary = {
   totalOrders: number;
   totalSpent: number;
   creditBalance: number;
+  linkedSales: number;
+  linkedReferralsAsReferrer: number;
+  linkedReferralsAsReferred: number;
 };
 type DuplicateIdentity = {
   phoneSuffix: string;
@@ -120,6 +123,20 @@ export async function previewBranchDataMigration(
   const branchByCustomer = new Map([...customers.entries()].map(([id, raw]) => [id, branchOf(raw)]));
   const branchBySale = new Map([...sales.entries()].map(([id, raw]) => [id, branchOf(raw)]));
 
+  const linkedSales = new Map<string, number>();
+  for (const raw of saleSnap.docs.map((doc) => doc.data())) {
+    const customerId = typeof raw.customerId === 'string' ? raw.customerId : '';
+    if (customerId) linkedSales.set(customerId, (linkedSales.get(customerId) ?? 0) + 1);
+  }
+  const linkedReferralsAsReferrer = new Map<string, number>();
+  const linkedReferralsAsReferred = new Map<string, number>();
+  for (const raw of referralSnap.docs.map((doc) => doc.data())) {
+    const referrerId = typeof raw.referrerId === 'string' ? raw.referrerId : '';
+    const referredId = typeof raw.referredId === 'string' ? raw.referredId : '';
+    if (referrerId) linkedReferralsAsReferrer.set(referrerId, (linkedReferralsAsReferrer.get(referrerId) ?? 0) + 1);
+    if (referredId) linkedReferralsAsReferred.set(referredId, (linkedReferralsAsReferred.get(referredId) ?? 0) + 1);
+  }
+
   const customerSummaries = new Map<string, DuplicateCustomerSummary>();
   const phoneGroups = new Map<string, Array<{ id: string; branchId: string }>>();
   const codeGroups = new Map<string, string[]>();
@@ -136,6 +153,9 @@ export async function previewBranchDataMigration(
       totalOrders: Number(raw.totalOrders ?? 0),
       totalSpent: Number(raw.totalSpent ?? 0),
       creditBalance: Number(raw.creditBalance ?? 0),
+      linkedSales: linkedSales.get(doc.id) ?? 0,
+      linkedReferralsAsReferrer: linkedReferralsAsReferrer.get(doc.id) ?? 0,
+      linkedReferralsAsReferred: linkedReferralsAsReferred.get(doc.id) ?? 0,
     });
     const phone = whatsappNumber(String(raw.phone ?? ''));
     if (phone) phoneGroups.set(phone, [...(phoneGroups.get(phone) ?? []), { id: doc.id, branchId }]);
