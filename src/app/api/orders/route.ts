@@ -40,7 +40,8 @@ export async function POST(req: Request) {
   } catch {
     return json({ error: 'الطلب ما وصل كامل — جرّب تاني.' }, 400);
   }
-  if (!isOrderId(body.id)) return json({ error: 'الطلب ما وصل كامل — جرّب تاني.' }, 400);
+  const orderId = body.id;
+  if (!isOrderId(orderId)) return json({ error: 'الطلب ما وصل كامل — جرّب تاني.' }, 400);
   if (body.fulfilment !== 'delivery' && body.fulfilment !== 'pickup') {
     return json({ error: 'اختار طريقة استلام صحيحة.' }, 400);
   }
@@ -67,10 +68,10 @@ export async function POST(req: Request) {
     const catalogById = new Map(catalog.map((item) => [item.id, item]));
     const inventoryPaths = [...new Set(lines.map((line) => branchId === 'elobeid' ? `products/${line.productId}` : `inventory/${branchId}__${line.productId}`))];
     const productPaths = [...new Set(lines.map((line) => `branchProducts/${branchId}__${line.productId}`))];
-    const orderPath = `orders/${body.id}`, reservationPath = `websiteReservations/${body.id}`;
+    const orderPath = `orders/${orderId}`, reservationPath = `websiteReservations/${orderId}`;
     const customer = cleanCustomer(body.customer ?? {}, fulfilment);
     const expiresAtMs = Date.now() + 30 * 60 * 1000;
-    const saved = await transactDocuments([orderPath, reservationPath, ...inventoryPaths, ...productPaths], (docs) => {
+    const saved = await transactDocuments<{ existing?: Record<string, unknown>; order?: Record<string, unknown> }>([orderPath, reservationPath, ...inventoryPaths, ...productPaths], (docs) => {
       const existing = docs.get(orderPath)?.data;
       if (existing) return { result: { existing }, writes: [] };
       const priced = lines.map((line) => {
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
       });
       const subtotal = priced.reduce((sum, line) => sum + line.price * line.qty, 0);
       const deliveryFee = deliveryFeeFor(config, subtotal, fulfilment);
-      const order = { branchId, number: invoiceNumber(body.id), status: 'new', items: priced, subtotal, deliveryFee, total: subtotal + deliveryFee,
+      const order = { branchId, number: invoiceNumber(orderId), status: 'new', items: priced, subtotal, deliveryFee, total: subtotal + deliveryFee,
         promoCode: typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '', fulfilment, customer,
         reservationExpiresAtMs: expiresAtMs, reservationStatus: 'active' };
       const writes: TransactionWrite[] = inventoryPaths.map((path) => {
@@ -103,15 +104,15 @@ export async function POST(req: Request) {
         return { path, data: { reservedBySize, updatedAt: new Date() }, updateMask: ['reservedBySize', 'updatedAt'] };
       });
       writes.push({ path: orderPath, data: { ...order, createdAt: new Date() }, createOnly: true });
-      writes.push({ path: reservationPath, data: { orderId: body.id, branchId, status: 'active', expiresAtMs,
+      writes.push({ path: reservationPath, data: { orderId, branchId, status: 'active', expiresAtMs,
         lines: priced.map(({ productId, size, qty }) => ({ productId, size, qty })), createdAt: new Date() }, createOnly: true });
       return { result: { order }, writes };
     });
-    if ('existing' in saved) return json({ id: body.id, ...saved.existing, createdAtMs: Date.now() }, 200);
-    return json({ id: body.id, ...saved.order, createdAtMs: Date.now() }, 201);
+    if ('existing' in saved) return json({ id: orderId, ...saved.existing, createdAtMs: Date.now() }, 200);
+    return json({ id: orderId, ...saved.order, createdAtMs: Date.now() }, 201);
   } catch (err) {
     if (err instanceof OrderProblem) return json({ error: err.message }, 422);
-    console.error('orders: failed to place', body.id, err);
+    console.error('orders: failed to place', orderId, err);
     return json({ error: 'حصلت مشكلة في السيرفر وما اتحفظ الطلب.' }, 502);
   }
 }
