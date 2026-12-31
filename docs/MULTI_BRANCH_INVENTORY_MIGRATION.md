@@ -2,7 +2,7 @@
 
 ## Status
 
-Design and repository audit only. This document does not migrate production data, change runtime stock behavior, or enable the second branch.
+Implementation is on the development branch only. The owner-only `/inventory-migration` page now supports read-only preflight and an explicitly confirmed, per-product atomic migration. Runtime stock paths are compatibility-aware: unmigrated El Obeid products still use `products/{id}`; migrated products use `inventory/elobeid__{id}`. No production data has been migrated and no production deployment or Firebase rules deployment has been performed.
 
 ## Current production model
 
@@ -45,33 +45,28 @@ The current lot provenance fields (`shipmentId`, `costPrice`, `receivedAt`) must
 
 ## Safe rollout phases
 
-### Phase A — compatibility and inventory migration tooling
+### Phase A — compatibility and migration tooling (implemented; validation pending)
 
-- Add a pure converter from a legacy product document to a branch inventory document.
-- Add a migration runner restricted to the owner and initially operating only on `elobeid`.
-- For each product, read the legacy product and target inventory in a transaction. If the target is absent, write the normalized stock and a migration version/source fingerprint. If it exists with the same migration marker, skip it. If it exists without a matching marker, stop and report a conflict rather than overwrite.
-- Produce a dry-run report: products scanned, products with stock, size rows, total units, lot counts, missing/invalid references, and conflicts.
-- Do not run the production migration until the owner explicitly approves it and a backup/export is available.
+- Pure candidate builder preserves normalized size quantities, FIFO lots, shipment references, costs, arrival times and legacy applied-operation IDs.
+- Owner-only preflight and per-product migration are available at `/inventory-migration`.
+- Each product is migrated in one Firestore transaction: target inventory is written with `migrationVersion` and `migrationSource`, then the legacy product is marked `stockMoved`. Legacy sizes remain as a frozen snapshot.
+- Existing target documents without the expected marker or with different data are reported as conflicts. Malformed target data, impossible reservation maps, live target reservations that differ from the legacy holds, and migrated markers with missing target inventory are blocked rather than auto-repaired.
+- Migration is idempotent. It never clears the legacy snapshot. A conflict can be resolved only when the target structure is sound and no unrelated active hold would be discarded.
+- Preflight reports products, sizes, units, lots, conflicts and orphan targets. The migration has not been run against the real store.
 
-### Phase B — dual-read verification, no dual writes
+### Phase B — per-product compatibility cutover (implemented; runtime verification pending)
 
-- Keep the live application on the legacy writer.
-- Read migrated inventory in a verification-only path and compare per product/size quantities and lot totals against normalized legacy data.
-- Require exact equality for quantities and lot provenance before progressing.
-- Keep the branch inventory collections inaccessible for ordinary client writes during this phase.
+- Every El Obeid stock writer decides from the product's `stockMoved` marker read in the same transaction.
+- Unmigrated products continue using the legacy product document; migrated products use the matching El Obeid inventory document. No dual writes are intended.
+- Product screens overlay migrated inventory onto product metadata. Website order reservation and expiry use the same stock location.
+- The migration UI warns that all devices must be updated and pending outbox operations synchronized before migration. The old app must not continue writing after a product is moved.
 
-### Phase C — atomic cutover of all stock writers
+### Phase C — coordinated stock operations (code paths implemented; automated/manual verification pending)
 
-In one coordinated release, switch all stock operations together:
-- sale transaction and sale preview/availability source;
-- shipment receive;
-- stock count;
-- manual stock adjustment;
-- return/reversal path;
-- offline outbox replay and pending overlay;
-- inventory, product, shipment, sales and dashboard screens.
-
-No intermediate release may route only one of these operations to branch inventory while another still writes legacy product stock.
+- Counter and website sales, FIFO returns, shipment receiving, physical counts and manual adjustments support the migrated El Obeid inventory path while retaining legacy compatibility for products not yet moved.
+- Offline replay continues to carry the captured branch context and operation IDs.
+- Transfer dispatch and receipt use branch inventory and require El Obeid products to be migrated before they can participate in a transfer.
+- Do not run the production migration until CI and Firestore Emulator tests pass, every device is synchronized and updated, and a backup/export is available. Pause sales, receiving and transfers during the migration window.
 
 ### Phase D — branch-scoped shipment and stock operations
 
