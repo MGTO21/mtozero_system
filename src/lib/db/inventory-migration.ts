@@ -250,6 +250,10 @@ function legacyIssues(raw: Record<string, unknown>): string[] {
     || raw.appliedOps.some((id) => typeof id !== 'string' || id.length === 0))) {
     sourceIssues.push('invalid_legacy_applied_ops');
   }
+  if (raw.reservedBySize !== undefined
+    && (!raw.reservedBySize || typeof raw.reservedBySize !== 'object' || Array.isArray(raw.reservedBySize))) {
+    sourceIssues.push('invalid_legacy_reservations');
+  }
   const seenSizes = new Set<string>();
   for (const row of rawSizes) {
     if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
@@ -304,7 +308,19 @@ function legacyIssues(raw: Record<string, unknown>): string[] {
       });
     }
   }
-return sourceIssues;
+  if (raw.reservedBySize && typeof raw.reservedBySize === 'object' && !Array.isArray(raw.reservedBySize)) {
+    const quantities = new Map<string, number>(rawSizes
+      .filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && typeof (row as Record<string, unknown>).size === 'string')
+      .map((row) => [row.size as string, typeof row.qty === 'number' ? row.qty : -1]));
+    for (const [size, qty] of Object.entries(raw.reservedBySize as Record<string, unknown>)) {
+      if (typeof qty !== 'number' || !Number.isSafeInteger(qty) || qty < 0) {
+        sourceIssues.push('invalid_legacy_reservations');
+      } else if (qty > (quantities.get(size) ?? 0)) {
+        sourceIssues.push('legacy_reservations_exceed_stock');
+      }
+    }
+  }
+  return [...new Set(sourceIssues)];
 }
 
 /**
