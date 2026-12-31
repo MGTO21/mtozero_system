@@ -755,7 +755,7 @@ export async function recordSale(
     try {
       await awardReferralIfDue(input.customerId, saleRef.id, actor);
     } catch (error) {
-      console.error('Referral award is pending after sale', saleRef.id, error);
+      console.error('Referral award failed after sale', saleRef.id, error);
     }
   }
 
