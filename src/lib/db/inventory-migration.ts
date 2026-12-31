@@ -151,7 +151,17 @@ function compareExisting(
   const issues = movedTargetIssues(productId, existing);
   if (existing.branchId !== 'elobeid') issues.push('target_branch_mismatch');
   if (existing.productId !== productId) issues.push('target_product_id_mismatch');
+  if (existing.migrationVersion !== 1 || existing.migrationSource !== 'legacy-products-v1') {
+    issues.push('target_migration_marker_missing_or_unknown');
+  }
+  if (existing.reservedBySize !== undefined
+    && (!existing.reservedBySize || typeof existing.reservedBySize !== 'object' || Array.isArray(existing.reservedBySize))) {
+    issues.push('invalid_target_reservations');
+  }
   if (!sameReservations(legacy, existing)) issues.push('reservation_mismatch');
+
+  const rawSizes = Array.isArray(existing.sizes) ? existing.sizes : [];
+  if (!Array.isArray(existing.sizes)) issues.push('invalid_target_sizes');
   const actualBySize = new Map<string, Record<string, unknown>>();
   for (const row of rawSizes) {
     if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).size !== 'string') {
@@ -221,7 +231,7 @@ function compareExisting(
   for (const size of actualBySize.keys()) {
     if (!expectedBySize.has(size)) issues.push(`unexpected_target_size:${size}`);
   }
-  return issues;
+  return [...new Set(issues)];
 }
 
 /** Problems in the legacy product itself; such a product is never moved automatically. */
