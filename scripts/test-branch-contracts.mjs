@@ -130,6 +130,12 @@ test('new branch product creation stores opening stock only in the creator branc
   assert.match(create, /branchId, productId: ref\.id, sizes: payload\.sizes/);
 });
 
+test('product form hides cost and profit from staff without permission', () => {
+  assert.match(productForm, /const \{ canSeeProfit \} = useAuth\(\)/);
+  assert.match(productForm, /\{canSeeProfit \? \(/);
+  assert.match(productForm, /canSeeProfit && form\.sellPrice > 0/);
+});
+
 test('non-El Obeid product edits do not write central prices or cost', () => {
   assert.match(products, /const canEditCentralPrice = \(actor\.branchId \?\? 'elobeid'\) === 'elobeid'/);
   assert.match(products, /\.\.\.\(canEditCentralPrice \? \{ costPrice: input\.costPrice, sellPrice: input\.sellPrice \} : \{\}\)/);
