@@ -173,6 +173,17 @@ export default function BranchDataMigrationPage() {
                   <div key={`same-${index}`} className="px-3 py-2.5 text-[0.8rem]">
                     <p className="font-bold">آخر الرقم {row.phoneSuffix} — مكرر داخل نفس الفرع</p>
                     <p className="mt-1 text-fg-3">{row.branchIds.join('، ')} · {num(row.customerIds.length)} سجلات</p>
+                    <div className="mt-2 space-y-2">
+                      {row.customers.map((customer) => (
+                        <div key={customer.id} className="rounded-lg border border-line bg-panel p-2">
+                          <p className="font-bold text-fg">{customer.name} · {customer.phone}</p>
+                          <p className="mt-1 break-all font-mono text-[0.68rem] text-fg-3">ID: {customer.id}</p>
+                          <p className="mt-1 text-fg-3">الطلبات المسجلة: {num(customer.totalOrders)} · المبيعات المرتبطة: {num(customer.linkedSales)} · المشتريات: {num(customer.totalSpent)} ج · الرصيد: {num(customer.creditBalance)} ج</p>
+                          <p className="mt-1 text-fg-3">إحالات كصاحب كود: {num(customer.linkedReferralsAsReferrer)} · إحالات كعميل مُحال: {num(customer.linkedReferralsAsReferred)}</p>
+                          <p className="mt-1 text-fg-3">كود: {customer.referralCode || '—'} · أحيل بواسطة: {customer.referredBy || 'لا يوجد'}</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -192,7 +203,8 @@ export default function BranchDataMigrationPage() {
                         <div key={customer.id} className="rounded-lg border border-line bg-panel p-2 text-right">
                           <p className="font-bold text-fg">{customer.name} · {customer.phone}</p>
                           <p className="mt-1 break-all font-mono text-[0.68rem] text-fg-3">ID: {customer.id}</p>
-                          <p className="mt-1 text-fg-3">الفرع: {customer.branchId} · الطلبات: {num(customer.totalOrders)} · المشتريات: {num(customer.totalSpent)} ج · الرصيد: {num(customer.creditBalance)} ج</p>
+                          <p className="mt-1 text-fg-3">الفرع: {customer.branchId} · الطلبات: {num(customer.totalOrders)} · المبيعات المرتبطة: {num(customer.linkedSales)} · المشتريات: {num(customer.totalSpent)} ج · الرصيد: {num(customer.creditBalance)} ج</p>
+                          <p className="mt-1 text-fg-3">إحالات كصاحب كود: {num(customer.linkedReferralsAsReferrer)} · إحالات كعميل مُحال: {num(customer.linkedReferralsAsReferred)}</p>
                           <p className="mt-1 text-fg-3">كود العميل: {customer.referralCode || '—'} · أحيل بواسطة: {customer.referredBy || 'لا يوجد'}</p>
                         </div>
                       ))}
