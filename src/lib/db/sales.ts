@@ -487,9 +487,12 @@ export async function recordSale(
     if (existing.exists()) return { left: {} as RemainingStock, alreadyApplied: true };
 
     const reservationSnap = reservationRef ? await tx.get(reservationRef) : null;
-    if (reservationRef && (!reservationSnap?.exists() || reservationSnap.data().status !== 'active' || reservationSnap.data().branchId !== actor.branchId)) {
-      throw new AppError('حجز الطلب انتهى أو لم يعد صالحاً. أعد تأكيد توفر المخزون قبل التسليم.');
-    }
+    const reservation = reservationSnap?.exists() ? reservationSnap.data() : null;
+    if (reservation && reservation.branchId !== actor.branchId) throw new AppError('حجز الطلب تابع لفرع آخر.');
+    if (reservation?.status === 'consumed') throw new AppError('الطلب دا اتسجّل ليه بيع قبل كدا.');
+    // No live hold (expired, or an order placed before holds existed): the sale
+    // may only take stock that no other order is holding.
+    const held = reservation?.status === 'active' ? reservation : null;
     const productSnaps = await Promise.all(
       productIds.map((id) => tx.get(doc(db(), COL.products, id))),
     );
@@ -585,10 +588,10 @@ export async function recordSale(
 
         const current = sizes[index]!.qty;
         const reserved = Math.max(0, Number(currentReserved[line.size] ?? 0));
-        const ownReserved = reservationSnap?.exists() && Array.isArray(reservationSnap.data().lines)
-          ? (reservationSnap.data().lines as Record<string, unknown>[]).filter((held) => held.productId === productId && held.size === line.size).reduce((sum, held) => sum + Number(held.qty ?? 0), 0)
+        const ownReserved = held && Array.isArray(held.lines)
+          ? (held.lines as Record<string, unknown>[]).filter((held) => held.productId === productId && held.size === line.size).reduce((sum, held) => sum + Number(held.qty ?? 0), 0)
           : 0;
-        if (reservationRef && ownReserved !== line.qty) throw new AppError('كمية الحجز لا تطابق كمية الطلب.');
+        if (held && ownReserved !== line.qty) throw new AppError('كمية الحجز لا تطابق كمية الطلب.');
         if (current - reserved + ownReserved < line.qty) throw new AppError(`المتوفر من مقاس ${line.size} بعد الحجوزات أقل من الكمية المطلوبة.`);
         if (current === 0) throw new AppError(`المقاس ${line.size} من "${productName}" غير متوفر.`);
         if (current < line.qty)
@@ -599,7 +602,8 @@ export async function recordSale(
         const { lots, taken } = consumeFifo(sizes[index]!, line.qty);
         sizes = sizes.map((s, j) => (j === index ? reconcileSize({ ...s, lots }) : s));
 
-        if (branchListPrice !== null && line.sellPrice > branchListPrice) {
+        // A held order was priced by the server when it was placed; honour that price.
+        if (!held && branchListPrice !== null && line.sellPrice > branchListPrice) {
           throw new AppError(`سعر بيع "${productName}" لا يمكن أن يتجاوز سعر الفرع (${branchListPrice} ج).`);
         }
         items.push({
@@ -619,7 +623,7 @@ export async function recordSale(
         left[`${productId}|${line.size}`] = current - line.qty - Math.max(0, reserved - ownReserved);
       }
 
-      if (reservationRef) {
+      if (held) {
         for (const line of productLines) currentReserved[line.size] = Math.max(0, Number(currentReserved[line.size] ?? 0) - line.qty);
         for (const key of Object.keys(currentReserved)) if (currentReserved[key] === 0) delete currentReserved[key];
       }
@@ -663,7 +667,7 @@ export async function recordSale(
       });
     }
 
-    if (reservationRef) tx.update(reservationRef, { status: 'consumed', consumedAt: serverTimestamp(), saleId: saleRef.id });
+    if (held && reservationRef) tx.update(reservationRef, { status: 'consumed', consumedAt: serverTimestamp(), saleId: saleRef.id });
 
     tx.set(saleRef, {
       branchId: actor.branchId,

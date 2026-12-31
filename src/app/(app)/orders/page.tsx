@@ -11,6 +11,7 @@ import { IconAlert, IconBag, IconBell, IconPhone, IconWhatsApp } from '@/compone
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
+import { useBranchInventory, useBranchProducts } from '@/lib/db/branch-inventory';
 import { useProducts } from '@/lib/db/products';
 import { useSettings } from '@/lib/db/settings';
 import { deliverOrder, setOrderStatus, useOrders } from '@/lib/db/store';
@@ -127,20 +128,26 @@ function OrderSheet({ order, products, onClose }: { order: StoreOrder | null; pr
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('المقاس ما متوفر');
+  const otherBranch = order && order.branchId && order.branchId !== 'elobeid' ? order.branchId : null;
+  const { data: branchStock } = useBranchInventory(otherBranch);
+  const { data: branchPrices } = useBranchProducts(otherBranch);
 
   if (!order) return null;
 
   /** Stock and price check against the shop as it is now. */
   const checks = order.items.map((item) => {
     const product = products.find((p) => p.id === item.productId);
-    const onHand = product?.sizes.find((s) => s.size === item.size)?.qty ?? 0;
+    // Other branches keep their own stock and prices; El Obeid's are on the product.
+    const sizes = otherBranch ? branchStock.find((row) => row.productId === item.productId)?.sizes : product?.sizes;
+    const price = otherBranch ? branchPrices.find((row) => row.productId === item.productId)?.sellPrice : product?.sellPrice;
+    const onHand = sizes?.find((s) => s.size === item.size)?.qty ?? 0;
     return {
       item,
       missing: !product,
       short: onHand < item.qty,
       onHand,
-      priceChanged: product ? product.sellPrice !== item.price : false,
-      currentPrice: product?.sellPrice ?? 0,
+      priceChanged: price !== undefined && price !== item.price,
+      currentPrice: price ?? 0,
     };
   });
   const problems = checks.filter((c) => c.missing || c.short);

@@ -258,8 +258,9 @@ export async function shipStockTransfer(transferId: string, actor: TransferActor
       const currentSizes = nextByProduct.get(line.productId) ?? sizes;
       const currentIndex = currentSizes.findIndex((row) => row.size === line.size);
       const current = currentSizes[currentIndex]!;
-      if (current.qty < line.approvedQty) {
-        throw new AppError('المتوفر من ' + line.productName + ' مقاس ' + line.size + ' هو ' + current.qty + ' فقط.');
+      const held = Math.max(0, Number((raw.reservedBySize as Record<string, number> | undefined)?.[line.size] ?? 0));
+      if (current.qty - held < line.approvedQty) {
+        throw new AppError('المتوفر (بدون حجوزات الموقع) من ' + line.productName + ' مقاس ' + line.size + ' هو ' + Math.max(0, current.qty - held) + ' فقط.');
       }
       const consumed = consumeFifo(current, line.approvedQty);
       const updated = currentSizes.map((row, i) => i === currentIndex ? reconcileSize({ ...row, lots: consumed.lots }) : row);
@@ -374,6 +375,7 @@ export async function receiveStockTransfer(
         branchId: transfer.destinationBranchId,
         productId: id,
         sizes: nextByProduct.get(id),
+        reservedBySize: snap.exists() ? (snap.data().reservedBySize ?? {}) : {},
         appliedOps: snap.exists() && Array.isArray(snap.data().appliedOps) ? snap.data().appliedOps : [],
         updatedAt: serverTimestamp(),
       });

@@ -38,24 +38,29 @@ service cloud.firestore {
     }
 
 
+    // Accounts created before branches existed have no branchId: they are El Obeid.
+    function myBranch() {
+      return profile().get('branchId', 'elobeid');
+    }
+
     // Branch-scoped access is derived from the trusted users/{uid} profile.
     // A client-supplied branchId is never sufficient to grant access.
     function canAccessBranch(branchId) {
-      return isOwner() || (member() && profile().branchId == branchId);
+      return isOwner() || (member() && myBranch() == branchId);
     }
 
     function isBranchManager(branchId) {
       return member()
         && exists(/databases/$(database)/documents/branches/$(branchId))
         && get(/databases/$(database)/documents/branches/$(branchId)).data.managerUid == request.auth.uid
-        && profile().branchId == branchId;
+        && myBranch() == branchId;
     }
 
     function canAccessTransfer(data) {
       return isOwner()
         || (member() && (
-          profile().branchId == data.sourceBranchId
-          || profile().branchId == data.destinationBranchId
+          myBranch() == data.sourceBranchId
+          || myBranch() == data.destinationBranchId
         ));
     }
 
@@ -68,7 +73,7 @@ service cloud.firestore {
     // Every other branch can read only its own operational records.
     function canReadBranchRecord(data) {
       return member()
-        && (isOwner() || profile().branchId == 'elobeid' || canAccessBranch(dataBranch(data)));
+        && (isOwner() || myBranch() == 'elobeid' || canAccessBranch(dataBranch(data)));
     }
 
     function canAccessSale(saleId) {
@@ -88,7 +93,8 @@ service cloud.firestore {
         && request.resource.data.isActive == true
         && (
           (request.resource.data.role == 'owner' && request.auth.token.email.lower() == ownerEmail())
-          || (request.resource.data.role == 'employee' && request.resource.data.canSeeProfit == false)
+          || (request.resource.data.role == 'employee' && request.resource.data.canSeeProfit == false
+            && request.resource.data.get('branchId', 'elobeid') == 'elobeid')
         );
 
       // Owners manage the team. An owner creating an employee account writes that
@@ -100,7 +106,8 @@ service cloud.firestore {
         && request.auth.uid == uid
         && request.resource.data.role == resource.data.role
         && request.resource.data.canSeeProfit == resource.data.canSeeProfit
-        && request.resource.data.isActive == resource.data.isActive;
+        && request.resource.data.isActive == resource.data.isActive
+        && request.resource.data.get('branchId', 'elobeid') == resource.data.get('branchId', 'elobeid');
 
       allow delete: if false;
     }
@@ -123,7 +130,7 @@ service cloud.firestore {
     // branch profile. Transfer writes are limited to explicit state transitions.
     // Legacy sales and stock collections are not cut over by these rules.
     match /branchProducts/{branchProductId} {
-      allow read: if member() && canAccessBranch(resource.data.branchId);
+      allow read: if (resource == null && member()) || (member() && canAccessBranch(resource.data.branchId));
       allow create: if isOwner()
         && exists(/databases/$(database)/documents/branches/$(request.resource.data.branchId))
         && get(/databases/$(database)/documents/branches/$(request.resource.data.branchId)).data.isActive == true
@@ -148,7 +155,7 @@ service cloud.firestore {
     }
 
     match /inventory/{inventoryId} {
-      allow read: if member() && canAccessBranch(resource.data.branchId);
+      allow read: if (resource == null && member()) || (member() && canAccessBranch(resource.data.branchId));
       allow create: if member()
         && exists(/databases/$(database)/documents/branches/$(request.resource.data.branchId))
         && get(/databases/$(database)/documents/branches/$(request.resource.data.branchId)).data.isActive == true
@@ -259,14 +266,14 @@ service cloud.firestore {
     }
 
     match /branchAuditLogs/{logId} {
-      allow read: if isOwner() || (member() && profile().branchId == resource.data.branchId);
+      allow read: if isOwner() || (member() && myBranch() == resource.data.branchId);
       allow create, update, delete: if false;
     }
 
     /* ---------- permanent stock-operation receipts ---------- */
     match /stockOperationReceipts/{receiptId} {
       allow read: if member()
-        && (!('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
+        && (resource == null || !('branchId' in resource.data) || canAccessBranch(resource.data.branchId));
       allow create: if member()
         && request.resource.data.keys().hasOnly(['branchId', 'productId', 'opId', 'operationType', 'createdBy', 'createdAt'])
         && request.resource.data.productId is string
@@ -303,7 +310,15 @@ service cloud.firestore {
     match /products/{productId} {
       allow read: if member();
       // Employees maintain stock too; every change is written to activityLog.
-      allow create, update: if member();
+      // El Obeid's stock and price still live on this document, so staff of other
+      // branches may add a product or edit its description but never those fields.
+      allow create: if member()
+        && (isOwner() || myBranch() == 'elobeid'
+          || (request.resource.data.get('sizes', []).size() == 0 && !('reservedBySize' in request.resource.data)));
+      allow update: if member()
+        && (isOwner() || myBranch() == 'elobeid'
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(
+            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt']));
       // Products are archived (isArchived), never deleted — sales history depends
       // on them existing.
       allow delete: if false;
@@ -311,7 +326,7 @@ service cloud.firestore {
 
     /* ---------- sales ---------- */
     match /sales/{saleId} {
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.soldBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -346,7 +361,7 @@ service cloud.firestore {
 
     /* ---------- debt repayments ---------- */
     match /debtPayments/{paymentId} {
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.receivedBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -357,7 +372,7 @@ service cloud.firestore {
 
     /* ---------- returns ---------- */
     match /returns/{returnId} {
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -368,7 +383,7 @@ service cloud.firestore {
 
     /* ---------- expenses ---------- */
     match /expenses/{expenseId} {
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.addedBy == request.auth.uid
         && request.resource.data.branchId is string
@@ -383,7 +398,7 @@ service cloud.firestore {
     /* ---------- shipments ---------- */
     match /shipments/{shipmentId} {
       // New-branch shipment history queries are branch-filtered; legacy El Obeid reads remain broad.
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
@@ -411,7 +426,7 @@ service cloud.firestore {
     }
 
     match /shipmentGroups/{groupId} {
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
@@ -513,12 +528,12 @@ service cloud.firestore {
     // Branch staff can read only the reservation attached to their own order
     // so the delivery transaction can consume that exact hold. No client writes.
     match /websiteReservations/{reservationId} {
-      allow get: if member() && (isOwner() || resource.data.branchId == profile().branchId);
+      allow get: if member() && (resource == null || isOwner() || resource.data.branchId == myBranch());
       allow list: if false;
       // The delivery sale consumes this exact reservation in the same Firestore
       // transaction. No browser can release or rewrite a hold independently.
       allow update: if member()
-        && (isOwner() || resource.data.branchId == profile().branchId)
+        && (isOwner() || resource.data.branchId == myBranch())
         && resource.data.status == 'active'
         && request.resource.data.status == 'consumed'
         && request.resource.data.consumedAt == request.time
@@ -558,7 +573,7 @@ service cloud.firestore {
       // El Obeid keeps the legacy global query until old orders are backfilled.
       // Other branches must query only their own branch's orders.
       allow list: if member()
-        && (isOwner() || profile().branchId == 'elobeid' || resource.data.branchId == profile().branchId);
+        && (isOwner() || myBranch() == 'elobeid' || resource.data.branchId == myBranch());
       // Orders are created only by /api/orders with the server service account.
       // A public client must not choose prices, branch ownership, or inventory claims.
       allow create: if false;
@@ -587,9 +602,6 @@ service cloud.firestore {
           || request.resource.data.saleId == resource.data.saleId)
         && (request.resource.data.status != 'delivered'
           || (request.resource.data.saleId is string && request.resource.data.saleId.size() > 0))
-        && (request.resource.data.status != 'delivered'
-          || !('reservationStatus' in resource.data)
-          || resource.data.reservationStatus == 'active')
         && (request.resource.data.status == 'cancelled'
           || !('cancelReason' in request.resource.data)
           || request.resource.data.cancelReason == resource.data.cancelReason)
@@ -635,9 +647,9 @@ service cloud.firestore {
     match /referrals/{referralId} {
       allow read: if member()
         && (isOwner()
-          || profile().branchId == 'elobeid'
-          || resource.data.referrerBranchId == profile().branchId
-          || resource.data.referredBranchId == profile().branchId);
+          || myBranch() == 'elobeid'
+          || resource.data.referrerBranchId == myBranch()
+          || resource.data.referredBranchId == myBranch());
       // A referral record must point to the actual first sale of the referred customer.
       // This keeps the cross-branch reward path without allowing arbitrary referral rows.
       allow create: if member()
@@ -681,7 +693,7 @@ service cloud.firestore {
     /* ---------- stock counts ---------- */
     match /stockCounts/{countId} {
       // The history hook is branch-filtered for non-El Obeid employees.
-      allow read: if canReadBranchRecord(resource.data);
+      allow read: if (resource == null && member()) || (canReadBranchRecord(resource.data));
       allow create: if member()
         && request.resource.data.countedBy == request.auth.uid
         && request.resource.data.branchId is string

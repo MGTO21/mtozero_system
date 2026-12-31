@@ -84,7 +84,7 @@ test('new-branch data hooks add branch filters and wait for the profile', () => 
   assert.match(expenseHooks, /where\('branchId', '==', scopedBranch\)/);
   assert.match(customerHooks, /where\('branchId', '==', scopedBranch\)/);
   assert.match(salesHooks, /if \(!profile \|\| !from \|\| !to\) return null/);
-  assert.match(customerHooks, /if \(profile\)[\s\S]*\? query\(/);
+  assert.match(customerHooks, /\(\) => profile\s*\? query\(/);
 });
 
 test('branch-filtered operational queries have composite indexes', () => {
@@ -144,7 +144,7 @@ test('new-branch order queues and histories are branch-scoped', () => {
   assert.match(storeOrders, /where\('branchId', '==', branchId\)/);
   assert.match(storeOrders, /where\('branchId', '==', scopedBranch\)/);
   assert.match(orderPage, /useOrders\(isOwner \? null : actor\.branchId\)/);
-  assert.match(rules, /profile\(\)\.branchId == 'elobeid' \|\| resource\.data\.branchId == profile\(\)\.branchId/);
+  assert.match(rules, /myBranch\(\) == 'elobeid' \|\| resource\.data\.branchId == myBranch\(\)/);
 });
 
 test('order updates cannot cross branch boundaries or reassign an order', () => {
@@ -168,7 +168,7 @@ test('order updates are limited to valid workflow transitions and audit fields',
 test('public clients cannot bypass server-side order validation', () => {
   const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
   assert.match(orderRules, /allow create: if false/);
-  assert.match(orderRoute, /transactDocuments\(/);
+  assert.match(orderRoute, /transactDocuments(<[^\n]*>)?\(/);
   assert.match(orderRoute, /commercial\.sellPrice/);
   assert.match(orderRoute, /reservedBySize/);
 });
@@ -186,11 +186,11 @@ test('new-branch employees cannot read other branches sales, money movements, st
     const start = rules.indexOf(`match /${collection}/`);
     const end = rules.indexOf('/* ----------', start);
     assert.ok(start >= 0 && end > start, `missing rules section for ${collection}`);
-    assert.match(rules.slice(start, end), /allow read: if canReadBranchRecord\(resource\.data\)/, collection);
+    assert.match(rules.slice(start, end), /allow read: if \(resource == null && member\(\)\) \|\| \(canReadBranchRecord\(resource\.data\)\)/, collection);
   }
   const referralRules = section(rules, 'match /referrals/{referralId}', '/* ---------- marketing campaigns');
-  assert.match(referralRules, /resource\.data\.referrerBranchId == profile\(\)\.branchId/);
-  assert.match(referralRules, /resource\.data\.referredBranchId == profile\(\)\.branchId/);
+  assert.match(referralRules, /resource\.data\.referrerBranchId == myBranch\(\)/);
+  assert.match(referralRules, /resource\.data\.referredBranchId == myBranch\(\)/);
   assert.match(customers, /where\('branchId', '==', scopedBranch\)/);
   assert.match(customers, /where\('referrerBranchId', '==', scopedBranch\)[\s\S]*where\('referredBranchId', '==', scopedBranch\)/);
 });
@@ -205,7 +205,7 @@ test('idempotent website order retries return the persisted order snapshot', () 
   assert.match(admin, /export async function transactDocuments/);
   assert.match(orderRoute, /const existing = docs\.get\(orderPath\)\?\.data/);
   assert.match(orderRoute, /if \('existing' in saved\)/);
-  assert.match(orderRoute, /return json\(\{ id: body\.id, \.\.\.saved\.existing/);
+  assert.match(orderRoute, /return json\(\{ id: orderId, \.\.\.saved\.existing/);
 });
 
 test('website order pricing rejects fractional quantities and duplicate-line limit bypasses', () => {
@@ -227,7 +227,7 @@ test('website checkout requires branch and atomically reserves branch stock at b
   assert.match(orderRoute, /body\.branchId !== 'elobeid' && body\.branchId !== 'omdurman'/);
   assert.match(orderRoute, /branchProducts\/\$\{branchId\}__/);
   assert.match(orderRoute, /inventory\/\$\{branchId\}__/);
-  assert.match(orderRoute, /transactDocuments\(/);
+  assert.match(orderRoute, /transactDocuments(<[^\n]*>)?\(/);
   assert.match(orderRoute, /physical - reserved < line\.qty/);
   assert.match(orderRoute, /reservedBySize/);
   assert.match(orderRoute, /commercial\.sellPrice/);
@@ -248,7 +248,7 @@ test('expired website reservations have an authenticated scheduled cleanup', () 
   const cleanup = read('../src/app/api/store/reservations/expire/route.ts');
   assert.match(cleanup, /authorization.*Bearer/);
   assert.match(cleanup, /queryAdminDocuments\('websiteReservations'/);
-  assert.match(cleanup, /transactDocuments\(/);
+  assert.match(cleanup, /transactDocuments(<[^\n]*>)?\(/);
   const schedule = JSON.parse(read('../vercel.json'));
   assert.equal(schedule.schedules['website-reservation-expiry'].path, '/api/store/reservations/expire');
   assert.equal(schedule.schedules['website-reservation-expiry'].requestMethod, 'GET');
@@ -261,11 +261,10 @@ test('branch stock operations preserve reservations and cannot reduce physical s
   assert.match(branchInventory, /reservedBySize,/);
 });
 
-test('expired website reservations cannot be delivered by staff after release', () => {
-  const orderRules = section(rules, 'match /orders/{orderId}', 'match /restockRequests/');
-  assert.match(orderRules, /resource\.data\.reservationStatus == 'active'/);
+test('a lapsed website hold never blocks delivery but only sells free stock', () => {
+  assert.match(sales, /reservation\?\.status === 'active' \? reservation : null/);
+  assert.match(sales, /current - reserved \+ ownReserved < line\.qty/);
 });
-
 
 test('website order delivery consumes its own hold and preserves other active holds', () => {
   const sales = read('../src/lib/db/sales.ts');
@@ -281,7 +280,7 @@ test('website order delivery consumes its own hold and preserves other active ho
 
 test('website reservation documents are private and writable only by the server', () => {
   const reservationRules = section(rules, 'match /websiteReservations/{reservationId}', '/* ---------- online store');
-  assert.match(reservationRules, /allow get: if member\(\) && \(isOwner\(\) \|\| resource\.data\.branchId == profile\(\)\.branchId\)/);
+  assert.match(reservationRules, /allow get: if member\(\) && \(resource == null \|\| isOwner\(\) \|\| resource\.data\.branchId == myBranch\(\)\)/);
   assert.match(reservationRules, /allow list: if false/);
   assert.match(reservationRules, /allow create, delete: if false/);
   assert.match(reservationRules, /allow update: if member\(\)/);
@@ -326,7 +325,7 @@ test('product listing and detail retain the selected branch context', () => {
   const shop = read('../src/components/store/ShopBrowser.tsx');
   const tile = read('../src/components/store/ProductTile.tsx');
   const page = read('../src/app/(store)/p/[id]/page.tsx');
-  const server = read('../src/lib/store/server.ts');
+  const server = read('../src/lib/store/branch-server.ts');
   assert.match(shop, /branchId=\$\{branchId\}/);
   assert.match(tile, /branch=\$\{branchId\}/);
   assert.match(page, /searchParams\?\.branch/);
@@ -336,7 +335,7 @@ test('product listing and detail retain the selected branch context', () => {
 
 
 test('website order API validates safe product document IDs and positive branch prices', () => {
-  assert.match(orderRoute, /A-Za-z0-9_-\{1,64\}/);
+  assert.match(orderRoute, /\[A-Za-z0-9_-\]\{1,64\}/);
   assert.match(orderRoute, /line\.size\.trim\(\)\.length > 12/);
   assert.match(orderRoute, /price <= 0/);
 });

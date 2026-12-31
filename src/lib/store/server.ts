@@ -1,5 +1,4 @@
 import { mapCatalog, mapCategories, mapStoreConfig } from '@/lib/store/model';
-import { adminConfigured, readDocument } from '@/lib/social/admin';
 import { DEFAULT_STORE, type CatalogItem, type CategoryDef, type Promo, type StoreConfig } from '@/lib/types';
 
 /**
@@ -13,7 +12,8 @@ import { DEFAULT_STORE, type CatalogItem, type CategoryDef, type Promo, type Sto
  */
 
 const PROJECT = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? '';
-const BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+const ORIGIN = process.env.FIRESTORE_EMULATOR_HOST ? `http://${process.env.FIRESTORE_EMULATOR_HOST}` : 'https://firestore.googleapis.com';
+const BASE = `${ORIGIN}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 /** Seconds a rendered store page may be served before it is refreshed. */
 export const STORE_REVALIDATE = 600;
@@ -168,24 +168,3 @@ export async function fetchCategories(): Promise<CategoryDef[]> {
   return mapCategories(await getDoc('storefront/categories'));
 }
 
-
-/** Branch-aware price and available sizes for one public product page. */
-export async function fetchBranchProduct(productId: string, branchId: 'elobeid' | 'omdurman'): Promise<{ price: number; sizes: CatalogItem['sizes'] } | null> {
-  if (!adminConfigured() || !/^[A-Za-z0-9_-]{1,64}$/.test(productId)) return null;
-  const inventoryPath = branchId === 'elobeid' ? productId : `${branchId}__${productId}`;
-  const [commercial, inventory] = await Promise.all([
-    readDocument('branchProducts', `${branchId}__${productId}`),
-    readDocument(branchId === 'elobeid' ? 'products' : 'inventory', inventoryPath),
-  ]);
-  if (!inventory || commercial?.isAvailable === false || (commercial && commercial.branchId !== branchId)) return null;
-  if (branchId !== 'elobeid' && (!commercial || commercial.branchId !== branchId || inventory.branchId !== branchId)) return null;
-  const price = Number(commercial?.sellPrice ?? (branchId === 'elobeid' ? inventory.sellPrice : NaN));
-  if (!Number.isFinite(price) || price <= 0) return null;
-  const reserved = (inventory.reservedBySize && typeof inventory.reservedBySize === 'object' ? inventory.reservedBySize : {}) as Record<string, number>;
-  const sizes = (Array.isArray(inventory.sizes) ? inventory.sizes : []).map((raw) => {
-    const size = raw as Record<string, unknown>;
-    const available = Math.max(0, Math.floor(Number(size.qty ?? 0)) - Math.max(0, Math.floor(Number(reserved[String(size.size)] ?? 0))));
-    return { size: String(size.size ?? ''), state: available <= 0 ? 'out' as const : available === 1 ? 'last' as const : 'in' as const };
-  });
-  return { price, sizes };
-}

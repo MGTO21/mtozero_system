@@ -11,7 +11,8 @@ import { categoryById, isNewArrival, salePercent, sizeGuideFor } from '@/lib/sto
 import { jsonLd, productGraph, productSummary } from '@/lib/store/seo';
 import { siteUrl } from '@/lib/store/site';
 import { productHdPath, productPictures } from '@/lib/store/paths';
-import { fetchBranchProduct, fetchCatalog, fetchProduct, fetchStoreConfig, STORE_REVALIDATE, fetchCategories } from '@/lib/store/server';
+import { fetchBranchProduct } from '@/lib/store/branch-server';
+import { fetchCatalog, fetchProduct, fetchStoreConfig, STORE_REVALIDATE, fetchCategories } from '@/lib/store/server';
 
 export const revalidate = STORE_REVALIDATE;
 

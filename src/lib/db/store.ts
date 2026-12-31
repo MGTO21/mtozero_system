@@ -392,7 +392,7 @@ export function useOrder(id: string | null): { order: StoreOrder | null; loading
 }
 
 export function useOrders(branchId: BranchId | null) {
-  return useLiveQuery<StoreOrder>(
+  const state = useLiveQuery<StoreOrder>(
     () => query(
       collection(db(), COL.orders),
       ...(branchId && branchId !== 'elobeid' ? [where('branchId', '==', branchId)] : []),
@@ -402,6 +402,12 @@ export function useOrders(branchId: BranchId | null) {
     [branchId],
     mapOrder,
   );
+  // The El Obeid query is unfiltered so old orders without branchId still load.
+  const data = useMemo(
+    () => (branchId === 'elobeid' ? state.data.filter((o) => (o.branchId ?? 'elobeid') === 'elobeid') : state.data),
+    [branchId, state.data],
+  );
+  return { ...state, data };
 }
 
 /** New orders waiting for someone — scoped to the signed-in employee's branch. */
