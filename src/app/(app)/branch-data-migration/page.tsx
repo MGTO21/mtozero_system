@@ -138,6 +138,26 @@ export default function BranchDataMigrationPage() {
               <AuditRow label="إحالات بلا عميل مُحال موجود" value={preview.referralsMissingReferred} />
               <AuditRow label="إحالات ينقصها إسناد الفرعين" value={preview.referralsMissingBranchAttribution} />
               <AuditRow label="إسناد فرع الإحالة لا يطابق العميل" value={preview.referralsBranchMismatch} />
+              {preview.referralAttributionIssues.length ? (
+                <div className="border-t border-line px-3 py-3">
+                  <p className="mb-2 text-sm font-extrabold text-warn">تفاصيل الإحالات التي تحتاج إسناداً أو تصحيحاً</p>
+                  <div className="space-y-2">
+                    {preview.referralAttributionIssues.map((issue) => (
+                      <div key={issue.id} className="rounded-lg border border-line bg-panel p-2 text-xs">
+                        <p className="break-all font-mono font-bold">ID: {issue.id}</p>
+                        <p className="mt-1 break-all">صاحب الكود: {issue.referrerId} · فرعه الفعلي: {issue.referrerBranchId}</p>
+                        <p className="mt-1 break-all">العميل المُحال: {issue.referredId} · فرعه الفعلي: {issue.referredBranchId}</p>
+                        <p className="mt-1 text-warn">
+                          {[
+                            issue.missingReferrerBranchId ? 'فرع صاحب الكود ناقص' : '',
+                            issue.missingReferredBranchId ? 'فرع العميل المُحال ناقص' : '',
+                          ].filter(Boolean).join(' · ') || 'يوجد اختلاف بين فرع الإحالة وفرع العميل'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               <AuditRow label="تحويلات بفروع مصدر/وجهة غير صالحة" value={preview.transfersInvalidBranchReferences} />
               <AuditRow label="فروع أساسية لا توجد وثائقها" value={preview.missingCoreBranches.length} />
               <AuditRow label="أحداث تحويل بفروع غير صالحة" value={preview.transferEventsInvalidBranchReferences} />
