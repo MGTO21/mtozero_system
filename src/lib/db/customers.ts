@@ -254,12 +254,10 @@ export async function updateCustomer(
 export async function awardReferralIfDue(
   customerId: string,
   saleId: string,
-  reward: number,
   actor: { uid: string; name: string },
 ): Promise<void> {
   // The server reads the configured reward and validates the sale, customer,
   // branch ownership and idempotency inside a privileged Firestore transaction.
-  void reward;
   const result = await referralRequest<{
     awarded: boolean;
     details: null | {
