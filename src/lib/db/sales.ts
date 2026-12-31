@@ -40,6 +40,7 @@ import { logActivity } from './activity';
 import { markApplied, normalizeStoredSizes } from './products';
 import { branchInventoryId, branchProductId } from './branch-inventory';
 import { mapPromo, publishCard } from './promos';
+import { awardReferralIfDue } from './customers';
 import { whatsappNumber } from '@/lib/format';
 import {
   averageCost,
@@ -747,6 +748,16 @@ export async function recordSale(
   });
 
   if (pendingCard.value) publishCard(pendingCard.value.phone, pendingCard.value.fields, pendingCard.value.branchId);
+
+  if (!result.alreadyApplied && input.customerId) {
+    // Referral credit is granted only after the sale transaction commits. A referral
+    // service outage must never turn a completed sale into a reported sale failure.
+    try {
+      await awardReferralIfDue(input.customerId, saleRef.id, actor);
+    } catch (error) {
+      console.error('Referral award is pending after sale', saleRef.id, error);
+    }
+  }
 
   if (!result.alreadyApplied) {
     const units = lines.reduce((sum, l) => sum + l.qty, 0);
