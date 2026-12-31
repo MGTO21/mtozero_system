@@ -139,15 +139,17 @@ export async function findCustomerByPhone(
     .map((item) => mapCustomer(item.id, item.data()))
     .filter((customer) => customer.branchId === branchId)
     .sort((a, b) => b.totalOrders - a.totalOrders || b.totalSpent - a.totalSpent);
-  if (!matches.length) return null;
+  const bestMatch = matches[0];
+  const secondMatch = matches[1];
+  if (!bestMatch) return null;
   // Legacy duplicate phone records exist in some shops. Prefer the record with
   // the strongest purchase history; never silently choose between equal records.
-  if (matches.length > 1
-    && matches[0].totalOrders === matches[1].totalOrders
-    && matches[0].totalSpent === matches[1].totalSpent) {
+  if (secondMatch
+    && bestMatch.totalOrders === secondMatch.totalOrders
+    && bestMatch.totalSpent === secondMatch.totalSpent) {
     throw new AppError('يوجد أكثر من سجل لهذا الرقم داخل الفرع، وبيانات المبيعات لا تحدد السجل الصحيح. راجع تكرار العميل قبل إكمال البيع.');
   }
-  return matches[0];
+  return bestMatch;
 }
 
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
