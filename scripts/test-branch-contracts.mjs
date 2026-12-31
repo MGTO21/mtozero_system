@@ -8,6 +8,7 @@ const customers = read('../src/lib/db/customers.ts');
 const sales = read('../src/lib/db/sales.ts');
 const transfers = read('../src/lib/db/stock-transfers.ts');
 const branchInventory = read('../src/lib/db/branch-inventory.ts');
+const products = read('../src/lib/db/products.ts');
 const outbox = read('../src/lib/offline/operations.ts');
 const expenses = read('../src/lib/db/expenses.ts');
 const shipments = read('../src/lib/db/shipments.ts');
@@ -118,6 +119,14 @@ test('branch-local shipment history uses branch-prefixed shipment codes', () => 
   assert.match(shipments, /function nextCode\(existing: Shipment\[\], arrivedAt: Date, branchId: BranchId\)/);
   assert.match(shipments, /branchId === 'elobeid' \? '' : `\$\{branchId\.toUpperCase\(\)\}-`/);
   assert.match(shipments, /nextCode\(existing, input\.arrivedAt, actor\.branchId\)/);
+});
+
+test('new branch product creation stores opening stock only in the creator branch', () => {
+  const create = section(products, 'export async function createProduct(', '/**');
+  assert.match(create, /const branchId = actor\.branchId \?\? 'elobeid'/);
+  assert.match(create, /batch\.set\(ref, \{ \.\.\.payload, sizes: \[\], gallery \}\)/);
+  assert.match(create, /COL\.inventory, `\$\{branchId\}__\$\{ref\.id\}`/);
+  assert.match(create, /branchId, productId: ref\.id, sizes: payload\.sizes/);
 });
 
 test('branch inventory operations use deterministic durable receipts', () => {
