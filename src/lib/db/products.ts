@@ -495,16 +495,16 @@ export async function updateProduct(
   image: File | null,
   /** True when the user cleared an existing picture without choosing a new one. */
   removeExistingImage: boolean,
-  actor: { uid: string; name: string },
+  actor: { uid: string; name: string; branchId?: string },
 ): Promise<{ warning: string | null }> {
   validate(input);
   const ref = doc(db(), COL.products, id);
+  const canEditCentralPrice = (actor.branchId ?? 'elobeid') === 'elobeid';
   const patch: Record<string, unknown> = {
     name: input.name.trim(),
     category: input.category,
     brand: input.brand?.trim() || null,
-    costPrice: input.costPrice,
-    sellPrice: input.sellPrice,
+    ...(canEditCentralPrice ? { costPrice: input.costPrice, sellPrice: input.sellPrice } : {}),
     sku: input.sku?.trim() || null,
     supplier: input.supplier?.trim() || null,
     lowStockThreshold: Math.max(0, Math.floor(input.lowStockThreshold)),
