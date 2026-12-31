@@ -181,21 +181,35 @@ export function withElobeidStock(
 
 function useStoredProducts() {
   const { profile, isOwner } = useAuth();
-  // Staff of other branches may not read El Obeid's inventory, and do not need it.
-  const elobeid = !!profile && (isOwner || (profile.branchId ?? 'elobeid') === 'elobeid');
+  const branchId = profile?.branchId ?? 'elobeid';
+  // Owners keep the central El Obeid view; employees load only their branch's
+  // inventory so the product list never displays another branch's quantities.
+  const elobeid = !!profile && (isOwner || branchId === 'elobeid');
+  const scopedBranch = !!profile && !isOwner ? branchId : null;
+  const stockBranch = elobeid ? 'elobeid' : scopedBranch;
   const products = useLiveQuery<Product>(
     () => query(collection(db(), COL.products), orderBy('name')),
     [],
     mapProduct,
   );
   const stock = useLiveQuery<{ productId: string; sizes: SizeStock[] }>(
-    () => (elobeid ? query(collection(db(), COL.inventory), where('branchId', '==', 'elobeid')) : null),
-    [elobeid],
+    () => (stockBranch ? query(collection(db(), COL.inventory), where('branchId', '==', stockBranch)) : null),
+    [stockBranch],
     (_id, raw) => ({ productId: String(raw.productId ?? ''), sizes: normalizeStoredSizes(raw) }),
   );
-  const data = useMemo(() => withElobeidStock(products.data, stock.data), [products.data, stock.data]);
-  // Before anything is moved, an inventory error (old rules) must not break the screens.
-  const needsStock = elobeid && products.data.some((p) => p.stockMoved);
+  const data = useMemo(() => {
+    if (elobeid) return withElobeidStock(products.data, stock.data);
+    if (!scopedBranch) return products.data;
+    const byProduct = new Map(stock.data.map((row) => [row.productId, row.sizes]));
+    return products.data.map((product) => ({
+      ...product,
+      sizes: byProduct.get(product.id) ?? [],
+      stockUnknown: false,
+    }));
+  }, [products.data, stock.data, elobeid, scopedBranch]);
+  // El Obeid only needs the new collection once a product has moved. Other
+  // branches always use their own inventory collection as the live stock source.
+  const needsStock = Boolean(scopedBranch) || (elobeid && products.data.some((p) => p.stockMoved));
   return {
     ...products,
     data,
