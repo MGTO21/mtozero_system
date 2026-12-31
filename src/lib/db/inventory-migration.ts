@@ -102,6 +102,10 @@ function movedTargetIssues(productId: string, target: Record<string, unknown> | 
   if (!target) return ['migrated_target_missing'];
   const issues: string[] = [];
   if (target.branchId !== 'elobeid' || target.productId !== productId) issues.push('migrated_target_identity_mismatch');
+  if (target.reservedBySize !== undefined
+    && (!target.reservedBySize || typeof target.reservedBySize !== 'object' || Array.isArray(target.reservedBySize))) {
+    issues.push('invalid_target_reservations');
+  }
   if (!Array.isArray(target.sizes)) return [...issues, 'invalid_target_sizes'];
   const bySize = new Map<string, number>();
   for (const row of target.sizes) {
