@@ -384,9 +384,13 @@ export function ProductForm({ open, onClose, product }: Props) {
               min={0}
               className="field tnum text-num font-bold text-brand-500"
               value={form.sellPrice || ''}
+              disabled={actor.branchId !== 'elobeid'}
               onChange={(e) => patch({ sellPrice: Number(e.target.value) || 0 })}
               placeholder="0"
             />
+            {actor.branchId !== 'elobeid' ? (
+              <p className="mt-1 text-[0.72rem] text-fg-3">سعر بيع الفرع يحدده المالك من صفحة أسعار الفروع.</p>
+            ) : null}
           </div>
 
           {canSeeProfit && form.sellPrice > 0 ? (
