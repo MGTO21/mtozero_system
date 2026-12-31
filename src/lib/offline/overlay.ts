@@ -133,6 +133,7 @@ export function pendingSales(entries: OutboxEntry[]): Sale[] {
     const op = e.op;
     out.push({
       id: e.id,
+      branchId: e.branchId,
       items: op.preview,
       profit: op.preview.reduce((sum, it) => sum + it.profit, 0) - op.creditUsed - (op.promoDiscount ?? 0),
       customerName: op.customerName || undefined,
