@@ -47,6 +47,20 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
     }
   }, []);
 
+  // Keep the customer's name, phone and delivery address on this device as they type.
+  // This also preserves an address when checkout is abandoned before an order is placed.
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      window.localStorage.setItem(
+        DETAILS_KEY,
+        JSON.stringify({ name: form.name, phone: form.phone, area: form.area, address: form.address }),
+      );
+    } catch {
+      // Storage can be unavailable in private/restricted browser contexts.
+    }
+  }, [mounted, form.name, form.phone, form.area, form.address]);
+
   useEffect(() => {
     if (!mounted) return;
     let active = true;
@@ -87,14 +101,6 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
         config,
         retryOf,
       );
-      try {
-        window.localStorage.setItem(
-          DETAILS_KEY,
-          JSON.stringify({ name: form.name, phone: form.phone, area: form.area, address: form.address }),
-        );
-      } catch {
-        // Not remembered.
-      }
       const trackUrl = `${window.location.origin}/order?id=${order.id}`;
       const waUrl = `https://wa.me/${config.whatsapp}?text=${encodeURIComponent(orderWhatsappText(order, trackUrl))}`;
       clearCart();
@@ -252,6 +258,7 @@ export function CartCheckout({ config }: { config: StoreConfig }) {
                 placeholder="الشارع، أقرب معلم، لون البيت…"
                 multiline
               />
+              <p className="-mt-2 text-[0.76rem] leading-relaxed text-fg-3">حنحفظ العنوان في نفس الجهاز تلقائياً، وحيظهر ليك جاهز في المرة الجاية. ويمكنك تعديلو قبل تأكيد أي طلب.</p>
             </>
           ) : (
             <p className="rounded-card bg-sunken px-3 py-2.5 text-[0.88rem] text-fg-2">تستلم من المحل: {config.address}</p>
