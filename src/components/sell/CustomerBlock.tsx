@@ -208,6 +208,13 @@ export function CustomerBlock({ value, onChange, maxCredit, nameRequired, branch
           <span className="tnum text-[0.78rem] font-semibold text-fg-2">
             {value.matched.totalOrders} عملية · أنفق {money(value.matched.totalSpent)}
           </span>
+          {value.matched.address ? (
+            <p className="basis-full rounded-card bg-surface px-2.5 py-2 text-[0.82rem] font-semibold text-fg-2">
+              العنوان المحفوظ: {value.matched.address}
+            </p>
+          ) : (
+            <p className="basis-full text-[0.76rem] font-medium text-fg-3">ما عنده عنوان محفوظ — أضِفه من صفحة العملاء لتسهيل المرات الجاية.</p>
+          )}
           <span className="flex-1" />
           <span className="tnum chip bg-accent-500/15 text-accent-500">كود {value.matched.referralCode}</span>
           <button
