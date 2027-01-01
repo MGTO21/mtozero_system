@@ -30,6 +30,7 @@ export function mapCustomer(id: string, raw: Record<string, unknown>): Customer 
     branchId: (raw.branchId as Customer['branchId']) ?? 'elobeid',
     name: String(raw.name ?? 'عميل'),
     phone: String(raw.phone ?? ''),
+    address: String(raw.address ?? ''),
     note: (raw.note as string) || undefined,
     totalSpent: Number(raw.totalSpent ?? 0),
     totalOrders: Number(raw.totalOrders ?? 0),
@@ -251,10 +252,19 @@ export async function ensureCustomer(
 
 export async function updateCustomer(
   customer: Customer,
-  patch: Partial<Pick<Customer, 'name' | 'note'>>,
+  patch: Partial<Pick<Customer, 'name' | 'phone' | 'address' | 'note'>>,
   actor: { uid: string; name: string },
 ): Promise<void> {
-  await settle(updateDoc(doc(db(), COL.customers, customer.id), patch));
+  const safePatch = { ...patch };
+  if (safePatch.name !== undefined) safePatch.name = safePatch.name.trim();
+  if (safePatch.phone !== undefined) {
+    const normalized = whatsappNumber(safePatch.phone);
+    if (!normalized) throw new AppError('رقم الهاتف غير صالح.');
+    safePatch.phone = normalized;
+  }
+  if (safePatch.address !== undefined) safePatch.address = safePatch.address.trim();
+  if (safePatch.note !== undefined) safePatch.note = safePatch.note.trim();
+  await settle(updateDoc(doc(db(), COL.customers, customer.id), safePatch));
   await logActivity(actor, 'edited_user', `عدّل بيانات العميل "${customer.name}"`);
 }
 
