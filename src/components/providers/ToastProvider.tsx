@@ -61,7 +61,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // screen waiting for it any more; it is reported here instead of vanishing.
   useEffect(() => {
     const onFailed = (event: Event) => {
-      push('error', `لم يُحفظ تعديل سابق: ${errorMessage((event as CustomEvent).detail)}`);
+      const detail = (event as CustomEvent).detail as { error?: unknown; origin?: string } | unknown;
+      const payload = detail && typeof detail === 'object' && 'error' in detail
+        ? detail as { error?: unknown; origin?: string }
+        : { error: detail };
+      const source = payload.origin ? ` — مصدر العملية: ${payload.origin}` : '';
+      push('error', `لم يُحفظ تعديل سابق: ${errorMessage(payload.error)}${source}`);
     };
     window.addEventListener(WRITE_FAILED_EVENT, onFailed);
     return () => window.removeEventListener(WRITE_FAILED_EVENT, onFailed);
