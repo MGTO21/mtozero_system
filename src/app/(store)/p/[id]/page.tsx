@@ -14,18 +14,7 @@ import { productHdPath, productPictures } from '@/lib/store/paths';
 import { fetchBranchProduct } from '@/lib/store/branch-server';
 import { fetchCatalog, fetchProduct, fetchStoreConfig, STORE_REVALIDATE, fetchCategories } from '@/lib/store/server';
 
-export const revalidate = STORE_REVALIDATE;
-
-/**
- * No product is built ahead of time, but declaring the list makes each product
- * page render once on its first visit and then come from Vercel's cache for a
- * minute (ISR). Without it Next renders the page on every single request —
- * about a second of server work before the customer sees anything.
- */
-export const dynamicParams = true;
-export function generateStaticParams(): { id: string }[] {
-  return [];
-}
+export const dynamic = 'force-dynamic';
 
 type Props = { params: { id: string }; searchParams?: { branch?: string } };
 
