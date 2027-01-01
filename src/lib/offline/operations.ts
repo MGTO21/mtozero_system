@@ -4,7 +4,7 @@ import { waitForPendingWrites } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { logActivity } from '@/lib/db/activity';
 import { AppError, COL, errorMessage } from '@/lib/db/collections';
-import { awardReferralIfDue, ensureCustomer } from '@/lib/db/customers';
+import { ensureCustomer } from '@/lib/db/customers';
 import {
   consumeFifo,
   averageCost,
@@ -83,11 +83,6 @@ async function execute(entry: OutboxEntry, replay: boolean): Promise<RemainingSt
       };
       const result = await recordSale(input, actor, options);
 
-      // Best-effort and itself idempotent: a missing reward can be re-granted,
-      // a failed sale cannot.
-      if (customer) {
-        void awardReferralIfDue(customer.id, entry.id, op.referralReward, actor).catch(() => undefined);
-      }
       return result.remaining;
     }
     case 'payment':

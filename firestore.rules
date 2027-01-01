@@ -453,43 +453,24 @@ service cloud.firestore {
     /* ---------- customers ---------- */
     match /customers/{customerId} {
       // Every new customer is created inside the authenticated actor's branch.
-      // A cross-branch referrer wallet can change only alongside a new matching
-      // referral record in the same transaction (validated below with getAfter).
-      allow read: if member();
+      // Employees can read only their own branch's customer records. El Obeid
+      // remains temporarily broad until its legacy records are safely backfilled.
+      allow read: if (resource == null && member()) || isOwner() || (member() && (myBranch() == 'elobeid' || canAccessBranch(dataBranch(resource.data))));
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
       // Anyone selling updates totals and spends credit; the referral chain and the
       // code itself are fixed at creation so credit cannot be farmed by editing.
+      // Only the home branch (or owner) may edit a customer's profile and wallet.
+      // Cross-branch referral rewards are issued by the authenticated server route,
+      // which validates the first sale and updates the wallet + referral atomically.
       allow update: if member()
-        // Customer ownership cannot be moved to another branch after creation.
-        // Missing legacy branchId is normalized to El Obeid on both sides.
+        && canAccessBranch(dataBranch(resource.data))
         && dataBranch(request.resource.data) == dataBranch(resource.data)
-        // Only sale totals, wallet rewards/spending, and editable profile fields may change.
-        // This prevents arbitrary edits to customer ownership and referral metadata.
-        && (
-          // Home-branch staff and the owner may perform normal customer operations.
-          (canAccessBranch(dataBranch(resource.data))
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
-              'totalSpent', 'totalOrders', 'lastPurchaseAt'
-            ]))
-          // Cross-branch wallet changes must be paired atomically with a new,
-          // valid referral document for this customer and sale.
-          || (!canAccessBranch(dataBranch(resource.data))
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'creditBalance', 'creditEarned', 'referralCount', 'lastReferralSaleId'
-            ])
-            && request.resource.data.lastReferralSaleId is string
-            && !exists(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId))
-            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.referrerId == customerId
-            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.saleId == request.resource.data.lastReferralSaleId
-            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.referrerBranchId == dataBranch(resource.data)
-            && getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.reward is number
-            && request.resource.data.creditBalance == resource.data.creditBalance + getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.reward
-            && request.resource.data.creditEarned == resource.data.creditEarned + getAfter(/databases/$(database)/documents/referrals/$(request.resource.data.lastReferralSaleId)).data.reward
-            && request.resource.data.referralCount == resource.data.referralCount + 1)
-        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
+          'totalSpent', 'totalOrders', 'lastPurchaseAt'
+        ])
         && request.resource.data.referralCode == resource.data.referralCode
         && request.resource.data.phone == resource.data.phone
         && request.resource.data.referredBy == resource.data.referredBy
@@ -661,32 +642,11 @@ service cloud.firestore {
           || myBranch() == 'elobeid'
           || resource.data.referrerBranchId == myBranch()
           || resource.data.referredBranchId == myBranch());
-      // A referral record must point to the actual first sale of the referred customer.
-      // This keeps the cross-branch reward path without allowing arbitrary referral rows.
-      allow create: if member()
-        && request.resource.data.saleId == referralId
-        && request.resource.data.referrerId is string
-        && request.resource.data.referredId is string
-        && request.resource.data.reward is number
-        && request.resource.data.reward > 0
-        // The client cannot choose an arbitrary reward: it must match the owner's
-        // current shop-wide referral policy stored in settings/shop.
-        && exists(/databases/$(database)/documents/settings/shop)
-        && request.resource.data.reward == get(/databases/$(database)/documents/settings/shop).data.referralReward
-        && canAccessSale(request.resource.data.saleId)
-        && exists(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
-        && exists(/databases/$(database)/documents/customers/$(request.resource.data.referredId))
-        && exists(/databases/$(database)/documents/customers/$(request.resource.data.referrerId))
-        && get(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.customerId == request.resource.data.referredId
-        && dataBranch(get(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data) == dataBranch(get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data)
-        && get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data.referredBy == request.resource.data.referrerId
-        && get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data.totalOrders == 1
-        && dataBranch(get(/databases/$(database)/documents/customers/$(request.resource.data.referrerId)).data) == request.resource.data.referrerBranchId
-        && dataBranch(get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data) == request.resource.data.referredBranchId
-        && get(/databases/$(database)/documents/customers/$(request.resource.data.referrerId)).data.name == request.resource.data.referrerName
-        && get(/databases/$(database)/documents/customers/$(request.resource.data.referredId)).data.name == request.resource.data.referredName;
-      // An awarded referral is a financial record: append-only.
-      allow update, delete: if false;
+      // Referral history is immutable and award creation is server-only.
+      // Referral awards are written only by the authenticated server transaction.
+      // Browser clients may read branch-relevant history but cannot mint rewards.
+      allow create, update, delete: if false;
+
     }
 
     /* ---------- marketing campaigns ---------- */
