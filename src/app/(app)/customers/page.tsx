@@ -17,7 +17,7 @@ import {
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { downloadCsv, stamp } from '@/lib/csv';
-import { updateCustomer, useCustomers, useReferrals } from '@/lib/db/customers';
+import { backfillLegacyCustomersToElobeid, updateCustomer, useCustomers, useReferrals } from '@/lib/db/customers';
 import { errorMessage } from '@/lib/db/collections';
 import { grantCredit, publishAllCards } from '@/lib/db/promos';
 import { cardUrlFor } from '@/lib/hooks/useInvoice';
@@ -45,6 +45,7 @@ export default function CustomersPage() {
   const [gifting, setGifting] = useState<Customer | null>(null);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [assigningLegacy, setAssigningLegacy] = useState(false);
 
   /** Writes a card for every existing customer so they can all look themselves up. */
   async function publishCards() {
@@ -152,6 +153,19 @@ export default function CustomersPage() {
             </a>
             . العملاء القدام محتاجين تجهيز مرة واحدة.
           </p>
+          <Button variant="secondary" size="sm" loading={assigningLegacy} onClick={async () => {
+            setAssigningLegacy(true);
+            try {
+              const count = await backfillLegacyCustomersToElobeid();
+              toast.success(count ? `تم تثبيت تبعية ${num(count)} عميل للأبيض` : 'كل العملاء لديهم فرع محدد بالفعل.');
+            } catch (err) {
+              toast.error(errorMessage(err, 'تعذّر تثبيت تبعية العملاء للأبيض.'));
+            } finally {
+              setAssigningLegacy(false);
+            }
+          }}>
+            ثبّت العملاء القدامى للأبيض
+          </Button>
           <Button variant="secondary" size="sm" loading={publishing} onClick={() => void publishCards()}>
             جهّز كل البطاقات
           </Button>
