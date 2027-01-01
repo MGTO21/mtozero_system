@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
@@ -17,7 +17,7 @@ import {
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Sheet } from '@/components/ui/Sheet';
 import { downloadCsv, stamp } from '@/lib/csv';
-import { useCustomers, useReferrals } from '@/lib/db/customers';
+import { backfillLegacyCustomersToElobeid, updateCustomer, useCustomers, useReferrals } from '@/lib/db/customers';
 import { errorMessage } from '@/lib/db/collections';
 import { grantCredit, publishAllCards } from '@/lib/db/promos';
 import { cardUrlFor } from '@/lib/hooks/useInvoice';
@@ -43,7 +43,9 @@ export default function CustomersPage() {
   const [sort, setSort] = useState<Sort>('recent');
   const [broadcast, setBroadcast] = useState(false);
   const [gifting, setGifting] = useState<Customer | null>(null);
+  const [editing, setEditing] = useState<Customer | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [assigningLegacy, setAssigningLegacy] = useState(false);
 
   /** Writes a card for every existing customer so they can all look themselves up. */
   async function publishCards() {
@@ -61,7 +63,7 @@ export default function CustomersPage() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = q
-      ? branchCustomers.filter((c) => `${c.name} ${c.phone} ${c.referralCode}`.toLowerCase().includes(q))
+      ? branchCustomers.filter((c) => `${c.name} ${c.phone} ${c.address ?? ''} ${c.referralCode}`.toLowerCase().includes(q))
       : branchCustomers;
     return [...filtered].sort((a, b) => {
       if (sort === 'spent') return b.totalSpent - a.totalSpent;
@@ -151,6 +153,19 @@ export default function CustomersPage() {
             </a>
             . العملاء القدام محتاجين تجهيز مرة واحدة.
           </p>
+          <Button variant="secondary" size="sm" loading={assigningLegacy} onClick={async () => {
+            setAssigningLegacy(true);
+            try {
+              const count = await backfillLegacyCustomersToElobeid();
+              toast.success(count ? `تم تثبيت تبعية ${num(count)} عميل للأبيض` : 'كل العملاء لديهم فرع محدد بالفعل.');
+            } catch (err) {
+              toast.error(errorMessage(err, 'تعذّر تثبيت تبعية العملاء للأبيض.'));
+            } finally {
+              setAssigningLegacy(false);
+            }
+          }}>
+            ثبّت العملاء القدامى للأبيض
+          </Button>
           <Button variant="secondary" size="sm" loading={publishing} onClick={() => void publishCards()}>
             جهّز كل البطاقات
           </Button>
@@ -183,6 +198,8 @@ export default function CustomersPage() {
               customer={c}
               reward={settings.referralReward}
               canGift={isOwner}
+              canEdit={true}
+              onEdit={() => setEditing(c)}
               onGift={() => setGifting(c)}
             />
           ))}
@@ -213,6 +230,7 @@ export default function CustomersPage() {
       ) : null}
 
       <BroadcastSheet open={broadcast} onClose={() => setBroadcast(false)} customers={visible} />
+      <CustomerEditSheet customer={editing} onClose={() => setEditing(null)} />
       <GiftSheet customer={gifting} onClose={() => setGifting(null)} />
     </>
   );
@@ -222,11 +240,15 @@ function CustomerRow({
   customer,
   reward,
   canGift,
+  canEdit,
+  onEdit,
   onGift,
 }: {
   customer: Customer;
   reward: number;
   canGift: boolean;
+  canEdit: boolean;
+  onEdit: () => void;
   onGift: () => void;
 }) {
   const toast = useToast();
@@ -245,6 +267,7 @@ function CustomerRow({
           <p dir="ltr" className="tnum truncate text-right text-[0.76rem] font-semibold text-fg-3">
             {customer.phone}
           </p>
+          {customer.address ? <p className="mt-0.5 truncate text-[0.76rem] font-medium text-fg-2">العنوان: {customer.address}</p> : null}
         </div>
         <div className="shrink-0 text-left">
           <p className="tnum font-display text-num font-black text-brand-500">{money(customer.totalSpent)}</p>
@@ -282,6 +305,11 @@ function CustomerRow({
           <IconCopy className="h-4 w-4" />
           رسالة الإحالة
         </button>
+        {canEdit ? (
+          <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 rounded-card px-2.5 py-1.5 text-[0.76rem] font-bold text-fg-2 transition hover:bg-sunken">
+            تعديل البيانات
+          </button>
+        ) : null}
         {canGift ? (
           <button
             type="button"
@@ -305,6 +333,68 @@ function CustomerRow({
         ) : null}
       </div>
     </li>
+  );
+}
+
+function CustomerEditSheet({ customer, onClose }: { customer: Customer | null; onClose: () => void }) {
+  const actor = useActor();
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [address, setAddress] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Re-seed the form whenever a different customer is selected.
+  useEffect(() => {
+    setName(customer?.name ?? '');
+    setAddress(customer?.address ?? '');
+    setNote(customer?.note ?? '');
+  }, [customer?.id]);
+
+  if (!customer) return null;
+
+  async function save() {
+    if (!customer) return;
+    if (!name.trim()) {
+      toast.error('أدخل اسم العميل.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await updateCustomer(customer, { name, address, note }, actor);
+      toast.success('تم تحديث بيانات العميل وعنوانه.');
+      onClose();
+    } catch (err) {
+      toast.error(errorMessage(err, 'تعذّر حفظ بيانات العميل.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="تعديل بيانات العميل"
+      subtitle={customer.name}
+      footer={<Button block size="lg" variant="ink" loading={busy} disabled={!name.trim()} onClick={() => void save()}>حفظ التعديلات</Button>}
+    >
+      <div className="space-y-3.5">
+        <div>
+          <label className="label" htmlFor="customer-edit-name">اسم العميل</label>
+          <input id="customer-edit-name" className="field" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="customer-edit-address">عنوان العميل</label>
+          <textarea id="customer-edit-address" rows={3} className="field resize-y" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الشارع، أقرب معلم، تفاصيل الوصول…" />
+          <p className="mt-1 text-[0.75rem] text-fg-3">سيظهر العنوان المحفوظ عند فتح سجل العميل لتسهيل تجهيز التوصيل.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="customer-edit-note">ملاحظات داخلية (اختياري)</label>
+          <textarea id="customer-edit-note" rows={2} className="field resize-y" value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظات عن العميل…" />
+        </div>
+      </div>
+    </Sheet>
   );
 }
 

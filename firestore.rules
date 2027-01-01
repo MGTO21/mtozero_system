@@ -468,7 +468,7 @@ service cloud.firestore {
         && canAccessBranch(dataBranch(resource.data))
         && dataBranch(request.resource.data) == dataBranch(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
+          'name', 'note', 'address', 'branchId', 'creditBalance', 'creditEarned', 'referralCount',
           'totalSpent', 'totalOrders', 'lastPurchaseAt'
         ])
         && request.resource.data.referralCode == resource.data.referralCode

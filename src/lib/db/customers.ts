@@ -30,6 +30,7 @@ export function mapCustomer(id: string, raw: Record<string, unknown>): Customer 
     branchId: (raw.branchId as Customer['branchId']) ?? 'elobeid',
     name: String(raw.name ?? 'عميل'),
     phone: String(raw.phone ?? ''),
+    address: String(raw.address ?? ''),
     note: (raw.note as string) || undefined,
     totalSpent: Number(raw.totalSpent ?? 0),
     totalOrders: Number(raw.totalOrders ?? 0),
@@ -249,12 +250,38 @@ export async function ensureCustomer(
   });
 }
 
+/**
+ * Backfills only customer records whose branchId is absent/blank.
+ * The established legacy contract maps those records to El Obeid; explicitly
+ * assigned customers in another branch are never moved by this operation.
+ */
+export async function backfillLegacyCustomersToElobeid(): Promise<number> {
+  const snapshot = await getDocs(collection(db(), COL.customers));
+  const legacy = snapshot.docs.filter((item) => {
+    const branchId = item.data().branchId;
+    return typeof branchId !== 'string' || !branchId.trim();
+  });
+  let migrated = 0;
+  for (let offset = 0; offset < legacy.length; offset += 400) {
+    const batch = writeBatch(db());
+    const chunk = legacy.slice(offset, offset + 400);
+    for (const item of chunk) batch.update(item.ref, { branchId: 'elobeid' });
+    await settle(batch.commit());
+    migrated += chunk.length;
+  }
+  return migrated;
+}
+
 export async function updateCustomer(
   customer: Customer,
-  patch: Partial<Pick<Customer, 'name' | 'note'>>,
+  patch: Partial<Pick<Customer, 'name' | 'address' | 'note'>>,
   actor: { uid: string; name: string },
 ): Promise<void> {
-  await settle(updateDoc(doc(db(), COL.customers, customer.id), patch));
+  const safePatch = { ...patch };
+  if (safePatch.name !== undefined) safePatch.name = safePatch.name.trim();
+  if (safePatch.address !== undefined) safePatch.address = safePatch.address.trim();
+  if (safePatch.note !== undefined) safePatch.note = safePatch.note.trim();
+  await settle(updateDoc(doc(db(), COL.customers, customer.id), safePatch));
   await logActivity(actor, 'edited_user', `عدّل بيانات العميل "${customer.name}"`);
 }
 
