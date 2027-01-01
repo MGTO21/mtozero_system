@@ -250,6 +250,28 @@ export async function ensureCustomer(
   });
 }
 
+/**
+ * Backfills only customer records whose branchId is absent/blank.
+ * The established legacy contract maps those records to El Obeid; explicitly
+ * assigned customers in another branch are never moved by this operation.
+ */
+export async function backfillLegacyCustomersToElobeid(): Promise<number> {
+  const snapshot = await getDocs(collection(db(), COL.customers));
+  const legacy = snapshot.docs.filter((item) => {
+    const branchId = item.data().branchId;
+    return typeof branchId !== 'string' || !branchId.trim();
+  });
+  let migrated = 0;
+  for (let offset = 0; offset < legacy.length; offset += 400) {
+    const batch = writeBatch(db());
+    const chunk = legacy.slice(offset, offset + 400);
+    for (const item of chunk) batch.update(item.ref, { branchId: 'elobeid' });
+    await settle(batch.commit());
+    migrated += chunk.length;
+  }
+  return migrated;
+}
+
 export async function updateCustomer(
   customer: Customer,
   patch: Partial<Pick<Customer, 'name' | 'address' | 'note'>>,
