@@ -713,6 +713,8 @@ export interface Customer {
   name: string;
   /** Normalized to 249XXXXXXXXX so the same person is never stored twice. */
   phone: string;
+  /** Saved delivery/location address used to avoid asking on every order. */
+  address?: string;
   note?: string;
   totalSpent: number;
   totalOrders: number;
