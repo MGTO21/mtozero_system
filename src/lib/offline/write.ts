@@ -13,6 +13,9 @@ import { AppError } from '@/lib/db/collections';
  * later rejects it, the failure is announced so the shell can show it.
  */
 export async function settle(write: Promise<unknown>, waitMs = 3500): Promise<'saved' | 'queued'> {
+  // Preserve the caller that initiated the write so a late permission refusal
+  // can be traced to its screen instead of appearing as an anonymous toast.
+  const origin = new Error().stack?.split('\n').slice(2).find((line) => !line.includes('/offline/write'))?.trim();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Set once the caller has moved on; a rejection after that point has nobody
   // waiting for it, so it is announced to the shell instead.
@@ -31,7 +34,7 @@ export async function settle(write: Promise<unknown>, waitMs = 3500): Promise<'s
       // A network stall is the normal offline path: the write is already in the
       // local queue, so it reads as queued, not failed.
       if (isNetworkError(err)) return 'queued' as const;
-      if (handedBack) announceWriteFailure(err);
+      if (handedBack) announceWriteFailure(err, origin);
       throw err;
     },
   );
@@ -48,16 +51,17 @@ export async function settle(write: Promise<unknown>, waitMs = 3500): Promise<'s
 
 /** Fires a write and never waits for the server — for the audit trail. */
 export function fireAndForget(write: Promise<unknown>): void {
+  const origin = new Error().stack?.split('\n').slice(2).find((line) => !line.includes('/offline/write'))?.trim();
   write.catch((err: unknown) => {
-    if (!isNetworkError(err)) announceWriteFailure(err);
+    if (!isNetworkError(err)) announceWriteFailure(err, origin);
   });
 }
 
 export const WRITE_FAILED_EVENT = 'mtozero:write-failed';
 
-function announceWriteFailure(err: unknown) {
+function announceWriteFailure(err: unknown, origin?: string) {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(WRITE_FAILED_EVENT, { detail: err }));
+  window.dispatchEvent(new CustomEvent(WRITE_FAILED_EVENT, { detail: { error: err, origin } }));
 }
 
 /** Raised by `withTimeout` so a stalled request is classed as a network problem. */
