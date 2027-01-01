@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 import { Button } from '@/components/ui/Button';
@@ -326,15 +326,13 @@ function CustomerEditSheet({ customer, onClose }: { customer: Customer | null; o
   const actor = useActor();
   const toast = useToast();
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
   // Re-seed the form whenever a different customer is selected.
-  useMemo(() => {
+  useEffect(() => {
     setName(customer?.name ?? '');
-    setPhone(customer?.phone ?? '');
     setAddress(customer?.address ?? '');
     setNote(customer?.note ?? '');
   }, [customer?.id]);
@@ -343,13 +341,13 @@ function CustomerEditSheet({ customer, onClose }: { customer: Customer | null; o
 
   async function save() {
     if (!customer) return;
-    if (!name.trim() || !phone.trim()) {
-      toast.error('أدخل اسم العميل ورقم هاتفه.');
+    if (!name.trim()) {
+      toast.error('أدخل اسم العميل.');
       return;
     }
     setBusy(true);
     try {
-      await updateCustomer(customer, { name, phone, address, note }, actor);
+      await updateCustomer(customer, { name, address, note }, actor);
       toast.success('تم تحديث بيانات العميل وعنوانه.');
       onClose();
     } catch (err) {
@@ -365,16 +363,12 @@ function CustomerEditSheet({ customer, onClose }: { customer: Customer | null; o
       onClose={onClose}
       title="تعديل بيانات العميل"
       subtitle={customer.name}
-      footer={<Button block size="lg" variant="ink" loading={busy} disabled={!name.trim() || !phone.trim()} onClick={() => void save()}>حفظ التعديلات</Button>}
+      footer={<Button block size="lg" variant="ink" loading={busy} disabled={!name.trim()} onClick={() => void save()}>حفظ التعديلات</Button>}
     >
       <div className="space-y-3.5">
         <div>
           <label className="label" htmlFor="customer-edit-name">اسم العميل</label>
           <input id="customer-edit-name" className="field" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div>
-          <label className="label" htmlFor="customer-edit-phone">رقم الهاتف</label>
-          <input id="customer-edit-phone" dir="ltr" inputMode="tel" className="field tnum text-left" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
         <div>
           <label className="label" htmlFor="customer-edit-address">عنوان العميل</label>
