@@ -252,16 +252,11 @@ export async function ensureCustomer(
 
 export async function updateCustomer(
   customer: Customer,
-  patch: Partial<Pick<Customer, 'name' | 'phone' | 'address' | 'note'>>,
+  patch: Partial<Pick<Customer, 'name' | 'address' | 'note'>>,
   actor: { uid: string; name: string },
 ): Promise<void> {
   const safePatch = { ...patch };
   if (safePatch.name !== undefined) safePatch.name = safePatch.name.trim();
-  if (safePatch.phone !== undefined) {
-    const normalized = whatsappNumber(safePatch.phone);
-    if (!normalized) throw new AppError('رقم الهاتف غير صالح.');
-    safePatch.phone = normalized;
-  }
   if (safePatch.address !== undefined) safePatch.address = safePatch.address.trim();
   if (safePatch.note !== undefined) safePatch.note = safePatch.note.trim();
   await settle(updateDoc(doc(db(), COL.customers, customer.id), safePatch));
