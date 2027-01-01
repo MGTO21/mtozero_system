@@ -15,7 +15,8 @@ import { AppError } from '@/lib/db/collections';
 export async function settle(write: Promise<unknown>, waitMs = 3500): Promise<'saved' | 'queued'> {
   // Preserve the caller that initiated the write so a late permission refusal
   // can be traced to its screen instead of appearing as an anonymous toast.
-  const origin = new Error().stack?.split('\n').slice(2).find((line) => !line.includes('/offline/write'))?.trim();
+  const callStack = new Error('Firestore write initiated').stack ?? 'stack unavailable';
+  const origin = callStack.split('\n').slice(2).find((line) => !line.includes('/offline/write'))?.trim();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Set once the caller has moved on; a rejection after that point has nobody
   // waiting for it, so it is announced to the shell instead.
@@ -34,7 +35,7 @@ export async function settle(write: Promise<unknown>, waitMs = 3500): Promise<'s
       // A network stall is the normal offline path: the write is already in the
       // local queue, so it reads as queued, not failed.
       if (isNetworkError(err)) return 'queued' as const;
-      if (handedBack) announceWriteFailure(err, origin);
+      if (handedBack) announceWriteFailure(err, origin, callStack);
       throw err;
     },
   );
@@ -59,9 +60,9 @@ export function fireAndForget(write: Promise<unknown>): void {
 
 export const WRITE_FAILED_EVENT = 'mtozero:write-failed';
 
-function announceWriteFailure(err: unknown, origin?: string) {
+function announceWriteFailure(err: unknown, origin?: string, callStack?: string) {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(WRITE_FAILED_EVENT, { detail: { error: err, origin } }));
+  window.dispatchEvent(new CustomEvent(WRITE_FAILED_EVENT, { detail: { error: err, origin, callStack } }));
 }
 
 /** Raised by `withTimeout` so a stalled request is classed as a network problem. */
