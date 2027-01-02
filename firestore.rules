@@ -477,7 +477,7 @@ service cloud.firestore {
           (canAccessBranch(dataBranch(resource.data))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'note', 'creditBalance', 'creditEarned', 'referralCount',
-              'totalSpent', 'totalOrders', 'lastPurchaseAt'
+              'totalSpent', 'totalOrders', 'lastPurchaseAt', 'lastReferralSaleId'
             ]))
           // Cross-branch wallet changes must be paired atomically with a new,
           // valid referral document for this customer and sale.
