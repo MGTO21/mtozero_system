@@ -195,7 +195,7 @@ export function ProductForm({ open, onClose, product }: Props) {
         galleryRemoved: (product?.gallery ?? []).filter((g) => !kept.has(g.id)).map((g) => g.id),
       };
       if (product) {
-        warning = (await updateProduct(product.id, input, image, imageRemoved, actor)).warning;
+        warning = (await updateProduct(product.id, input, image, imageRemoved, actor, product.stockMoved)).warning;
         // Quantities travel separately, as differences applied against the
         // server's live stock — see updateProduct for why.
         if ((actor.branchId ?? 'elobeid') === 'elobeid') {
@@ -384,7 +384,7 @@ export function ProductForm({ open, onClose, product }: Props) {
               min={0}
               className="field tnum text-num font-bold text-brand-500"
               value={form.sellPrice || ''}
-              disabled={actor.branchId !== 'elobeid'}
+              disabled={(actor.branchId ?? 'elobeid') !== 'elobeid'}
               onChange={(e) => patch({ sellPrice: Number(e.target.value) || 0 })}
               placeholder="0"
             />

@@ -148,7 +148,7 @@ function chipRows(ctx: SKRSContext2D, sizes: string[], firstRowWidth: number, ro
   return rows;
 }
 
-export async function renderCard(item: CatalogItem, kind: SocialKind, sizes: string[]): Promise<Buffer> {
+export async function renderCard(item: CatalogItem, kind: SocialKind, sizes: string[], city = 'الأبيض'): Promise<Buffer> {
   registerFonts();
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
@@ -160,7 +160,7 @@ export async function renderCard(item: CatalogItem, kind: SocialKind, sizes: str
   const first = text(ctx, 'امتوزيرو', RIGHT, 104, brandFont, ACCENT);
   ctx.font = brandFont;
   text(ctx, 'للملابس', RIGHT - first - ctx.measureText(' ').width, 104, brandFont, INK);
-  text(ctx, 'Mtozero Shop · الأبيض', RIGHT, 146, `26px "${F.body}"`, MUTED, 'ltr');
+  text(ctx, `Mtozero Shop · ${city}`, RIGHT, 146, `26px "${F.body}"`, MUTED, 'ltr');
 
   // Kind pill, outlined, top left.
   const label = KIND_LABEL[kind];

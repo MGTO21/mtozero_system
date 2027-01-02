@@ -15,6 +15,8 @@ import { IconBoxes, IconChevronLeft, IconPlus, IconSearch } from '@/components/u
 import { useOnlineStatus } from '@/lib/hooks/useFirestore';
 import { errorMessage } from '@/lib/db/collections';
 import { availableSizes, productImage, totalStock, useProducts } from '@/lib/db/products';
+import { useOutbox } from '@/lib/offline/outbox';
+import { applyPendingToProducts } from '@/lib/offline/overlay';
 import { useBranchInventory, useBranchProducts } from '@/lib/db/branch-inventory';
 import { useBranches } from '@/lib/db/branches';
 import { evaluatePromo, normalizeCode, usePromos } from '@/lib/db/promos';
@@ -74,6 +76,7 @@ function QuickSale() {
 
   const lastSale = useSale(lastSaleId);
 
+  const outbox = useOutbox();
   const sellable = useMemo(() => {
     if (saleBranchId === 'elobeid') {
       return products.filter((p) => !p.isArchived && totalStock(p) > 0);
@@ -89,9 +92,11 @@ function QuickSale() {
         lowStockThreshold: pricing.lowStockThreshold,
         sizes: stock.sizes,
       };
-      return totalStock(branchProduct) > 0 ? [branchProduct] : [];
+      // Sales queued offline on this device already left the shelf.
+      const [shelf = branchProduct] = applyPendingToProducts([branchProduct], outbox.filter((e) => e.branchId === saleBranchId));
+      return totalStock(shelf) > 0 ? [shelf] : [];
     });
-  }, [products, saleBranchId, branchProducts, branchInventory]);
+  }, [products, saleBranchId, branchProducts, branchInventory, outbox]);
 
   const product = useMemo(
     () => sellable.find((p) => p.id === productId) ?? null,

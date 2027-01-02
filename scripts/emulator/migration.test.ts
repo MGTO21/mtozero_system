@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
-import { assertFails, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 
 const PROJECT = 'demo-mtozero';
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':') as [string, string];
@@ -31,6 +31,7 @@ async function load() {
     ...(await import('../../src/lib/db/stocktake')),
     ...(await import('../../src/lib/db/shipments')),
     ...(await import('../../src/lib/db/products')),
+    saveBranchProduct: (await import('../../src/lib/db/branch-inventory')).saveBranchProduct,
     order: (await import('../../src/app/api/orders/route')).POST,
   };
 }
@@ -267,4 +268,30 @@ test('a sale, a website order and a dispatch cannot all take the last piece', as
   assert.equal([sold, ordered, shipped].filter(Boolean).length, 1, `${sold} ${ordered} ${shipped}`);
   const stock = await elobeid();
   assert.equal(units(stock, '42') - (stock?.reservedBySize?.['42'] ?? 0), 0);
+});
+
+test('another branch receives a new product without prices, and pricing completes it', async () => {
+  const { id } = await app.createProduct(
+    { name: 'صندل', category: 'shoes', costPrice: 99, sellPrice: 99, sizes: [{ size: '40', qty: 2 }], lowStockThreshold: 1 } as never,
+    null, seller('omdurman'),
+  );
+  const born = await read(`products/${id}`);
+  assert.deepEqual([born?.sizes, born?.costPrice, born?.sellPrice, born?.intakeBranch], [[], 0, 0, 'omdurman']);
+  const price = () => app.saveBranchProduct(owner, { branchId: 'omdurman', productId: id, sellPrice: 80, lowStockThreshold: 1, isAvailable: true });
+  await assert.rejects(price());
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), `products/${id}`), { costPrice: 50, sellPrice: 80 });
+  });
+  await price();
+  assert.equal((await read(`products/${id}`))?.branchOffered, true);
+  assert.deepEqual((await read(`inventory/omdurman__${id}`))?.sizes[0].lots.map((l: any) => l.costPrice), [50]);
+  assert.deepEqual((await read(`inventory/elobeid__${id}`))?.sizes, []);
+});
+
+test('only El Obeid and the owner publish the public catalogue', async () => {
+  await seed({
+    'users/omd': { uid: 'omd', name: 'omd', role: 'employee', isActive: true, branchId: 'omdurman' },
+  });
+  await assertFails(setDoc(doc(env.authenticatedContext('omd').firestore(), 'catalog/shoe'), { listed: false }));
+  await assertSucceeds(setDoc(doc(env.authenticatedContext('staff').firestore(), 'catalog/shoe'), { listed: true }));
 });

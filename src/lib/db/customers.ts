@@ -13,6 +13,7 @@ import {
   where,
   writeBatch,
   type Timestamp,
+  getDoc,
 } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -181,6 +182,10 @@ async function referralRequest<T>(body: Record<string, unknown>): Promise<T> {
   throw new AppError('تعذّر إكمال عملية الإحالة. أعد المحاولة.');
 }
 
+/**
+ * Codes work across branches, but staff may not list another branch's
+ * customers, so a code resolves through its own index document.
+ */
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
   const trimmed = code.trim().toUpperCase();
   if (!trimmed) return null;
