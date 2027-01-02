@@ -7,6 +7,7 @@ import { Button, IconButton } from '@/components/ui/Button';
 import { IconPlus, IconSearch, IconTrash } from '@/components/ui/Icons';
 import { Sheet } from '@/components/ui/Sheet';
 import { errorMessage } from '@/lib/db/collections';
+import { useBranchInventory } from '@/lib/db/branch-inventory';
 import { useProducts } from '@/lib/db/products';
 import type { ReceiveLine } from '@/lib/db/shipments';
 import { submitReceive } from '@/lib/offline/operations';
@@ -20,6 +21,9 @@ import type { Shipment } from '@/lib/types';
 export function ReceiveSheet({ shipment, onClose }: { shipment: Shipment | null; onClose: () => void }) {
   const { data: products } = useProducts();
   const actor = useActor();
+  const { data: branchInventory } = useBranchInventory(
+    shipment && shipment.branchId !== 'elobeid' ? shipment.branchId : null,
+  );
   const toast = useToast();
   const [lines, setLines] = useState<ReceiveLine[]>([]);
   const [search, setSearch] = useState('');
@@ -41,8 +45,13 @@ export function ReceiveSheet({ shipment, onClose }: { shipment: Shipment | null;
   const knownSizes = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const p of active) map.set(p.id, p.sizes.map((s) => s.size));
+    // The receiving branch may carry sizes the central product does not list.
+    for (const row of branchInventory) {
+      const sizes = new Set([...(map.get(row.productId) ?? []), ...row.sizes.map((s) => s.size)]);
+      map.set(row.productId, Array.from(sizes));
+    }
     return map;
-  }, [active]);
+  }, [active, branchInventory]);
 
   const incomplete = lines.some((l) => !l.size.trim());
 
