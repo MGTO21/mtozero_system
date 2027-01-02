@@ -53,7 +53,7 @@ async function read(path: string): Promise<Record<string, any> | undefined> {
 
 // No branchId anywhere: exactly what production holds today.
 const customer = (name: string, phone: string, extra: object = {}) => ({
-  name, phone, referralCode: `${name}-code`, referredBy: null, creditBalance: 0, creditEarned: 0,
+  name, phone, referralCode: `${name.toUpperCase()}-CODE`, referredBy: null, creditBalance: 0, creditEarned: 0,
   referralCount: 0, totalSpent: 0, totalOrders: 0, lastPurchaseAt: null, createdAt: new Date(), ...extra,
 });
 const actor = { uid: 'staff', name: 'staff', branchId: 'elobeid' };
@@ -90,9 +90,9 @@ test('a referral reward between two El Obeid customers is paid once', async () =
 });
 
 test('new customer, code lookup, expense, shipment and stock count', async () => {
-  const made = await app.ensureCustomer({ name: 'سارة', phone: '0933333333', referredByCode: 'old-code' }, actor);
+  const made = await app.ensureCustomer({ name: 'سارة', phone: '0933333333', referredByCode: 'OLD-CODE' }, actor);
   assert.ok(made);
-  assert.equal((await app.findCustomerByCode('old-code'))?.id, 'old');
+  assert.equal((await app.findCustomerByCode('OLD-CODE'))?.id, 'old');
   await app.addExpense({ title: 'كهرباء', amount: 5, category: 'other', date: new Date() }, actor);
   const shipmentId = await app.createShipment({ name: 'شحنة', extraCost: 0, arrivedAt: new Date() }, [], actor);
   await app.applyReceive('rec1', { kind: 'receive', shipmentId, shipmentName: 'شحنة', shipmentCode: 'A', receivedAt: Date.now(), lines: [{ productId: 'shoe', productName: 'جزمة', size: '42', qty: 2, costPrice: 45 }] }, actor);
