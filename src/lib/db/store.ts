@@ -69,7 +69,7 @@ export function toCatalog(p: Product): Omit<CatalogItem, 'id'> {
     ...(p.description ? { description: p.description } : {}),
     imageUrl: p.imageUrl ?? null,
     thumbHash: p.thumbData ? hashString(p.thumbData) : '',
-    listed: !p.isArchived && p.onStore !== false && totalStock(p) > 0 && hasPicture,
+    listed: !p.isArchived && p.onStore !== false && hasPicture && p.sellPrice > 0 && (totalStock(p) > 0 || p.branchOffered === true),
     createdAtMs: p.createdAt?.toMillis?.() ?? 0,
     lastSoldAtMs: p.lastSoldAt?.toMillis?.() ?? 0,
     compareAtPrice: p.compareAtPrice && p.compareAtPrice > p.sellPrice ? p.compareAtPrice : 0,
@@ -82,7 +82,7 @@ export function toCatalog(p: Product): Omit<CatalogItem, 'id'> {
     // Shown on the store but every size sold: the product page stays up (marked
     // out of stock, with «نبّهني») instead of turning into a 404 that loses its
     // place in Google until the next delivery.
-    ...(!p.isArchived && p.onStore !== false && hasPicture && totalStock(p) <= 0 ? { soldOut: true } : {}),
+    ...(!p.isArchived && p.onStore !== false && hasPicture && p.sellPrice > 0 && totalStock(p) <= 0 && !p.branchOffered ? { soldOut: true } : {}),
   };
 }
 

@@ -173,6 +173,10 @@ export interface Product {
   hdHash?: string;
   /** El Obeid stock now lives in inventory/elobeid__{id} (see db/stock-source). */
   stockMoved?: boolean;
+  /** Priced for a branch other than El Obeid: stays on the website without El Obeid stock. */
+  branchOffered?: boolean;
+  /** Set on products first received by another branch; the owner sets cost and price. */
+  intakeBranch?: string;
   /** Moved, but this device has no El Obeid inventory row: sizes are unknown, not zero. */
   stockUnknown?: boolean;
 }

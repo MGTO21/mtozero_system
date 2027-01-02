@@ -22,6 +22,7 @@ export const COL = {
   promos: 'promos',
   cards: 'cards',
   creditGrants: 'creditGrants',
+  referralCodes: 'referralCodes',
   catalog: 'catalog',
   catalogThumbs: 'catalogThumbs',
   restockRequests: 'restockRequests',

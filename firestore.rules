@@ -319,11 +319,12 @@ service cloud.firestore {
       // branches may add a product or edit its description but never those fields.
       allow create: if member()
         && (isOwner() || myBranch() == 'elobeid'
-          || (request.resource.data.get('sizes', []).size() == 0 && !('reservedBySize' in request.resource.data)));
+          || (request.resource.data.get('sizes', []).size() == 0 && !('reservedBySize' in request.resource.data)
+            && request.resource.data.get('costPrice', 0) == 0 && request.resource.data.get('sellPrice', 0) == 0));
       allow update: if member()
         && (isOwner() || myBranch() == 'elobeid'
           || !request.resource.data.diff(resource.data).affectedKeys().hasAny(
-            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt']))
+            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt', 'branchOffered', 'intakeBranch']))
         // Once stock has moved to inventory the old arrays are frozen, so an
         // app version that predates the move fails loudly instead of diverging.
         // Only the owner can move a product, and nobody can move it back.
@@ -455,7 +456,11 @@ service cloud.firestore {
       // Every new customer is created inside the authenticated actor's branch.
       // A cross-branch referrer wallet can change only alongside a new matching
       // referral record in the same transaction (validated below with getAfter).
-      allow read: if member();
+      // `get` stays open for the cross-branch referral reward (ids are random);
+      // listing another branch's customers is refused.
+      allow get: if member();
+      allow list: if member()
+        && (isOwner() || myBranch() == 'elobeid' || resource.data.branchId == myBranch());
       allow create: if member()
         && request.resource.data.branchId is string
         && canAccessBranch(request.resource.data.branchId);
@@ -494,6 +499,16 @@ service cloud.firestore {
         && request.resource.data.phone == resource.data.phone
         && request.resource.data.referredBy == resource.data.referredBy
         && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    // Referral code → customer id, so a code works in any branch without
+    // letting staff search other branches' customers.
+    match /referralCodes/{code} {
+      allow get: if member();
+      allow list: if false;
+      allow create, update: if member()
+        && getAfter(/databases/$(database)/documents/customers/$(request.resource.data.customerId)).data.referralCode == code;
       allow delete: if false;
     }
 
@@ -648,7 +663,7 @@ service cloud.firestore {
 
     /* ---------- credit gifted to customers ---------- */
     match /creditGrants/{grantId} {
-      allow read: if member();
+      allow read: if member() && (isOwner() || myBranch() == 'elobeid');
       allow create: if isOwner() && request.resource.data.grantedBy == request.auth.uid;
       // Money given away: append-only.
       allow update, delete: if false;
@@ -656,6 +671,8 @@ service cloud.firestore {
 
     /* ---------- referrals ---------- */
     match /referrals/{referralId} {
+      // The reward transaction first checks that this sale was not rewarded yet.
+      allow get: if member() && resource == null;
       allow read: if member()
         && (isOwner()
           || myBranch() == 'elobeid'
@@ -691,7 +708,7 @@ service cloud.firestore {
 
     /* ---------- marketing campaigns ---------- */
     match /campaigns/{campaignId} {
-      allow read: if member();
+      allow read: if member() && (isOwner() || myBranch() == 'elobeid');
       allow create: if member() && request.resource.data.createdBy == request.auth.uid;
       // Working the send queue only ever appends to sentTo; nothing else moves.
       allow update: if member()

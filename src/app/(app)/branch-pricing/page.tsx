@@ -107,7 +107,7 @@ function BranchPriceRow({
     <article className="surface grid gap-3 p-3 sm:grid-cols-[1.2fr_0.7fr_0.7fr_auto] sm:items-center">
       <div className="min-w-0">
         <p className="truncate text-[0.9rem] font-extrabold">{product.name}</p>
-        <p className="text-[0.72rem] text-fg-3">{product.brand ?? product.category} · {setting ? 'إعداد فرعي محفوظ' : 'يستخدم سعر المنتج كقيمة ابتدائية'}</p>
+        <p className="text-[0.72rem] text-fg-3">{product.brand ?? product.category} · {setting ? 'إعداد فرعي محفوظ' : product.intakeBranch && (product.costPrice <= 0 || product.sellPrice <= 0) ? 'منتج جديد من الفرع — حدد التكلفة والسعر من تعديل المنتج' : 'يستخدم سعر المنتج كقيمة ابتدائية'}</p>
       </div>
       <label className="text-[0.76rem] font-bold">
         سعر البيع

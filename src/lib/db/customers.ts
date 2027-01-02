@@ -15,6 +15,7 @@ import {
   where,
   writeBatch,
   type Timestamp,
+  getDoc,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -140,14 +141,29 @@ export async function findCustomerByPhone(
   return match ? mapCustomer(match.id, match.data()) : null;
 }
 
+/**
+ * Codes work across branches, but staff may not list another branch's
+ * customers, so a code resolves through its own index document.
+ */
 export async function findCustomerByCode(code: string): Promise<Customer | null> {
   const trimmed = code.trim().toUpperCase();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.includes('/')) return null;
+  const index = await getDoc(doc(db(), COL.referralCodes, trimmed));
+  if (index.exists()) {
+    const snap = await getDoc(doc(db(), COL.customers, String(index.data().customerId)));
+    return snap.exists() ? mapCustomer(snap.id, snap.data()) : null;
+  }
+  // Customers created before the index. Only El Obeid staff and the owner may
+  // run this query; what they find is indexed for the other branches.
   const snap = await getDocs(
     query(collection(db(), COL.customers), where('referralCode', '==', trimmed), limit(1)),
-  );
-  const first = snap.docs[0];
-  return first ? mapCustomer(first.id, first.data()) : null;
+  ).catch(() => null);
+  const first = snap?.docs[0];
+  if (!first) return null;
+  const found = mapCustomer(first.id, first.data());
+  void setDoc(doc(db(), COL.referralCodes, trimmed), { customerId: found.id, branchId: found.branchId })
+    .catch(() => undefined);
+  return found;
 }
 
 /**
@@ -199,6 +215,7 @@ export async function ensureCustomer(
     referralCount: 0,
     createdAt: serverTimestamp(),
   });
+  batch.set(doc(db(), COL.referralCodes, referralCode), { customerId: created.id, branchId: actor.branchId });
   await settle(batch.commit());
   publishCard(normalized, { name, referralCode, creditBalance: 0, creditEarned: 0, referralCount: 0 }, actor.branchId);
 

@@ -125,7 +125,7 @@ test('branch-local shipment history uses branch-prefixed shipment codes', () => 
 test('new branch product creation stores opening stock only in the creator branch', () => {
   const create = section(products, 'export async function createProduct(', '/**');
   assert.match(create, /const branchId = actor\.branchId \?\? 'elobeid'/);
-  assert.match(create, /batch\.set\(ref, \{ \.\.\.payload, sizes: \[\], gallery \}\)/);
+  assert.match(create, /batch\.set\(ref, \{ \.\.\.payload, sizes: \[\], stockMoved: true, intakeBranch: branchId, gallery \}\)/);
   assert.match(create, /COL\.inventory, `\$\{branchId\}__\$\{ref\.id\}`/);
   assert.match(create, /branchId, productId: ref\.id, sizes: payload\.sizes/);
 });
@@ -274,7 +274,7 @@ test('website checkout requires branch and atomically reserves branch stock at b
 });
 
 test('branch checkout catalog exposes branch prices and available sizes', () => {
-  const branchCatalog = read('../src/app/api/store/branch-catalog/route.ts');
+  const branchCatalog = read('../src/lib/store/branch-server.ts');
   const checkout = read('../src/components/store/CartCheckout.tsx');
   assert.match(branchCatalog, /queryAdminDocuments\('branchProducts'/);
   assert.match(branchCatalog, /queryAdminDocuments\('inventory'/);
@@ -395,8 +395,8 @@ test('website-channel sales cannot bypass the reservation lifecycle', () => {
 test('El Obeid website holds use legacy product stock while other branches use branch inventory', () => {
   assert.match(orderRoute, /elobeidStock\(central/);
   assert.match(orderRoute, /inventory\/\$\{branchId\}__/);
-  const catalog = read('../src/app/api/store/branch-catalog/route.ts');
-  assert.match(catalog, /readDocument\('products'/);
+  const catalog = read('../src/lib/store/branch-server.ts');
+  assert.match(catalog, /elobeidStock\(central/);
 });
 test('El Obeid stock adjustments cannot consume or remove reserved online units', () => {
   const products = read('../src/lib/db/products.ts');
@@ -405,7 +405,7 @@ test('El Obeid stock adjustments cannot consume or remove reserved online units'
 });
 
 
-test('branch catalog uses product document IDs for legacy El Obeid stock records', () => {
-  const catalog = read('../src/app/api/store/branch-catalog/route.ts');
-  assert.match(catalog, /branchId === 'elobeid' \? row\.id : row\.data\.productId/);
+test('branch catalog matches legacy El Obeid stock by product document id', () => {
+  const catalog = read('../src/lib/store/branch-server.ts');
+  assert.match(catalog, /new Map\(productRows\.map\(\(row\) => \[row\.id, row\.data\]\)\)/);
 });

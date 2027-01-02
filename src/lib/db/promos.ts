@@ -251,12 +251,15 @@ export async function publishAllCards(customers: Customer[]): Promise<number> {
 
   // Keep each batch safely below Firestore's 500-write limit even when every
   // row also needs its old phone-only key deleted.
-  for (let i = 0; i < withPhone.length; i += 200) {
-    const chunk = withPhone.slice(i, i + 200);
+  for (let i = 0; i < withPhone.length; i += 150) {
+    const chunk = withPhone.slice(i, i + 150);
     const batch = writeBatch(db());
     const deletedInBatch = new Set<string>();
     for (const customer of chunk) {
       batch.set(doc(db(), COL.cards, cardDocumentId(customer.phone, customer.branchId)), cardFields(customer));
+      if (customer.referralCode) {
+        batch.set(doc(db(), COL.referralCodes, customer.referralCode), { customerId: customer.id, branchId: customer.branchId });
+      }
       if (
         customer.branchId !== 'elobeid'
         && legacyKeysToDelete.has(customer.phone)

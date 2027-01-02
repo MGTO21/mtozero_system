@@ -25,6 +25,8 @@ export interface SocialPost {
   hashtagIndex: number;
   /** familyKey of the product's name when it went out — it may be gone from the catalog since. */
   family: string;
+  /** Branch the post advertised; older posts are El Obeid's. */
+  branchId?: string;
   postedAtMs: number;
 }
 
