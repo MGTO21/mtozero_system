@@ -1,7 +1,7 @@
 import { adminConfigured, recordPost } from '@/lib/social/admin';
 import { CAPTION_BANK } from '@/lib/social/caption-bank';
 import { isKnownTemplate, type CaptionMeta } from '@/lib/social/compose';
-import { authorized, captionFor, liveCatalog, loadHistory } from '@/lib/social/feed';
+import { authorized, captionFor, liveCatalog, loadHistory, postBranch } from '@/lib/social/feed';
 import { familyKey, inStockSizes, SOCIAL_KINDS, type SocialKind } from '@/lib/social/pick';
 import { fetchCategories, fetchProduct } from '@/lib/store/server';
 
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   if (!authorized(req)) return Response.json({ error: 'unauthorized' }, { status: 401 });
   if (!adminConfigured()) return Response.json({ error: 'FIREBASE_SERVICE_ACCOUNT is not set' }, { status: 503 });
 
-  let body: { productId?: unknown; kind?: unknown; fbPostId?: unknown; captionMeta?: unknown };
+  let body: { productId?: unknown; kind?: unknown; fbPostId?: unknown; captionMeta?: unknown; branchId?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -47,12 +47,14 @@ export async function POST(req: Request) {
   }
 
   try {
-    const [catalog, posts, categories] = await Promise.all([liveCatalog(), loadHistory(), fetchCategories()]);
+    const branch = postBranch(body.branchId ?? new URL(req.url).searchParams.get('branch'));
+    const [catalog, all, categories] = await Promise.all([liveCatalog(branch), loadHistory(), fetchCategories()]);
+    const posts = all.filter((p) => (p.branchId ?? 'elobeid') === branch);
     // The live listing drops a product the moment its last size sells; it still went out.
     const item = catalog.find((c) => c.id === productId) ?? (await fetchProduct(productId, true));
     if (!item) return Response.json({ error: 'unknown product' }, { status: 404 });
-    const meta = readMeta(body.captionMeta) ?? captionFor({ item, kind, sizes: inStockSizes(item) }, posts, categories).meta;
-    const id = await recordPost({ productId, kind, fbPostId, ...meta, family: familyKey(item.name) });
+    const meta = readMeta(body.captionMeta) ?? captionFor({ item, kind, sizes: inStockSizes(item) }, posts, categories, Date.now(), branch).meta;
+    const id = await recordPost({ productId, kind, fbPostId, ...meta, family: familyKey(item.name), branchId: branch });
     return Response.json({ ok: true, id, captionMeta: meta });
   } catch (err) {
     console.error('social/posted', err);

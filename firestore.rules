@@ -319,11 +319,12 @@ service cloud.firestore {
       // branches may add a product or edit its description but never those fields.
       allow create: if member()
         && (isOwner() || myBranch() == 'elobeid'
-          || (request.resource.data.get('sizes', []).size() == 0 && !('reservedBySize' in request.resource.data)));
+          || (request.resource.data.get('sizes', []).size() == 0 && !('reservedBySize' in request.resource.data)
+            && request.resource.data.get('costPrice', 0) == 0 && request.resource.data.get('sellPrice', 0) == 0));
       allow update: if member()
         && (isOwner() || myBranch() == 'elobeid'
           || !request.resource.data.diff(resource.data).affectedKeys().hasAny(
-            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt']))
+            ['sizes', 'reservedBySize', 'sellPrice', 'costPrice', 'appliedOps', 'lastSoldAt', 'branchOffered', 'intakeBranch']))
         // Once stock has moved to inventory the old arrays are frozen, so an
         // app version that predates the move fails loudly instead of diverging.
         // Only the owner can move a product, and nobody can move it back.
@@ -544,7 +545,8 @@ service cloud.firestore {
     // product record, carrying no cost, supplier or quantities — safe to show.
     match /catalog/{productId} {
       allow read: if true;
-      allow write: if member();
+      // Built from El Obeid's stock; see useCatalogPublisher.
+      allow write: if member() && (isOwner() || myBranch() == 'elobeid');
     }
     match /catalogThumbs/{productId} {
       allow read: if true;
@@ -629,7 +631,7 @@ service cloud.firestore {
 
     /* ---------- credit gifted to customers ---------- */
     match /creditGrants/{grantId} {
-      allow read: if member();
+      allow read: if member() && (isOwner() || myBranch() == 'elobeid');
       allow create: if isOwner() && request.resource.data.grantedBy == request.auth.uid;
       // Money given away: append-only.
       allow update, delete: if false;
@@ -651,7 +653,7 @@ service cloud.firestore {
 
     /* ---------- marketing campaigns ---------- */
     match /campaigns/{campaignId} {
-      allow read: if member();
+      allow read: if member() && (isOwner() || myBranch() == 'elobeid');
       allow create: if member() && request.resource.data.createdBy == request.auth.uid;
       // Working the send queue only ever appends to sentTo; nothing else moves.
       allow update: if member()

@@ -40,7 +40,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   useSyncDriver(signedIn ? profile?.uid : undefined, signedIn ? (isOwner ? null : (profile?.branchId ?? 'elobeid')) : undefined, queue.pending.length);
   // Keeps the website's public catalog in step with the stock while the app is open.
   const publisherActor = useMemo(() => (profile ? { uid: profile.uid, name: profile.name } : undefined), [profile]);
-  useCatalogPublisher(signedIn, publisherActor);
+  // The public catalogue carries El Obeid's stock; another branch's device sees
+  // its own, and publishing that would overwrite it (and loop between devices).
+  useCatalogPublisher(signedIn && (isOwner || (profile?.branchId ?? 'elobeid') === 'elobeid'), publisherActor);
   const { settings, loading: settingsLoading } = useSettings();
   // Only the owner may write storefront/logo; their device keeps it in step.
   useLogoPublisher(signedIn && isOwner, settings.logoData, settingsLoading);

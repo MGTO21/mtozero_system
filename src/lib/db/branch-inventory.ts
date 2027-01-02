@@ -5,7 +5,7 @@ import { collection, doc, query, runTransaction, serverTimestamp, setDoc, where,
 import { db } from '@/lib/firebase';
 import { useLiveQuery } from '@/lib/hooks/useFirestore';
 import type { BranchId, BranchInventory, BranchProduct, SizeStock, StockLot } from '@/lib/types';
-import { isStockMoved } from './stock-source';
+import { elobeidStockPath, isStockMoved } from './stock-source';
 import { AppError, COL } from './collections';
 import { applyManualQty, markApplied, normalizeStoredSizes, reconcileSize, wasApplied } from './products';
 
@@ -182,13 +182,50 @@ export async function saveBranchProduct(
     || !Number.isInteger(input.lowStockThreshold) || input.lowStockThreshold < 0) {
     throw new AppError('بيانات سعر أو حد التنبيه غير صالحة.');
   }
-  await setDoc(doc(db(), COL.branchProducts, branchProductId(input.branchId, input.productId)), {
-    branchId: input.branchId,
-    productId: input.productId,
-    sellPrice: input.sellPrice,
-    lowStockThreshold: input.lowStockThreshold,
-    isAvailable: input.isAvailable,
-    updatedAt: serverTimestamp(),
+  const { branchId, productId } = input;
+  const other = branchId !== 'elobeid';
+  await runTransaction(db(), async (tx) => {
+    const productRef = doc(db(), COL.products, productId);
+    const product = await tx.get(productRef);
+    if (!product.exists()) throw new AppError('المنتج غير موجود.');
+    const data = product.data();
+    const cost = Math.max(0, Number(data.costPrice ?? 0));
+    if (data.intakeBranch && (cost <= 0 || input.sellPrice <= 0)) {
+      throw new AppError('حدد التكلفة وسعر البيع من تعديل المنتج أولاً.');
+    }
+    const ownRef = doc(db(), COL.inventory, branchInventoryId(branchId, productId));
+    const own = other ? await tx.get(ownRef) : null;
+    const centralRef = doc(db(), elobeidStockPath(productId));
+    const central = other && isStockMoved(data) ? await tx.get(centralRef) : null;
+
+    tx.set(doc(db(), COL.branchProducts, branchProductId(branchId, productId)), {
+      branchId,
+      productId,
+      sellPrice: input.sellPrice,
+      lowStockThreshold: input.lowStockThreshold,
+      isAvailable: input.isAvailable,
+      updatedAt: serverTimestamp(),
+    });
+    if (!other) return;
+    if (data.branchOffered !== true) tx.update(productRef, { branchOffered: true });
+    // Pieces received before the owner set a cost take it now, so profit is real.
+    const sizes = own?.exists() ? mapSizes(own.data().sizes) : [];
+    if (cost > 0 && sizes.some((row) => row.lots.some((lot) => lot.costPrice <= 0))) {
+      tx.update(ownRef, {
+        sizes: sizes.map((row) => ({
+          ...row,
+          lots: row.lots.map((lot) => (lot.costPrice > 0 ? lot : { ...lot, costPrice: cost })),
+        })),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    // An empty El Obeid record tells the catalogue publisher "none here", not "unknown".
+    if (central && !central.exists()) {
+      tx.set(centralRef, {
+        branchId: 'elobeid', productId, sizes: [], reservedBySize: {}, appliedOps: [],
+        updatedAt: serverTimestamp(),
+      });
+    }
   });
 }
 

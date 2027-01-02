@@ -30,7 +30,7 @@ function normalizeName(text: string): string {
 }
 
 /** Name, price and picture in the link preview when a product is shared. */
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [item, config, categories] = await Promise.all([fetchProduct(params.id), fetchStoreConfig(), fetchCategories()]);
   if (!item || !(item.listed || item.soldOut)) return { title: 'المنتج غير موجود', robots: { index: false } };
   // Price first: it is what people search with ("سعر اير فورس").
@@ -45,7 +45,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     // "Nike Air Force — أحذية" reads as an answer in a result list.
     // The city in the title: "سامبا الأبيض" is a search a local shop can win.
-    title: `${item.name}${brand} — ${categoryById(categories, item.category).name} في الأبيض`,
+    title: `${item.name}${brand} — ${categoryById(categories, item.category).name} في ${searchParams?.branch === 'omdurman' ? 'أم درمان' : 'الأبيض'}`,
     description,
     alternates: { canonical: `/p/${item.id}` },
     openGraph: { title: item.name, description, images },

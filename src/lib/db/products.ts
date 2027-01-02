@@ -160,6 +160,8 @@ export function mapProduct(id: string, raw: Record<string, unknown>): Product {
     featured: raw.featured === true,
     storeBadge: (raw.storeBadge as string) || undefined,
     socialExclude: raw.socialExclude === true,
+    ...(raw.branchOffered === true ? { branchOffered: true } : {}),
+    ...(typeof raw.intakeBranch === 'string' ? { intakeBranch: raw.intakeBranch } : {}),
     gallery: mapGallery(raw.gallery),
     hdHash: (raw.hdHash as string) || undefined,
     // A moved product's own `sizes` are a stale snapshot; never show them.
@@ -231,10 +233,12 @@ function useStoredProducts() {
 export function useProducts() {
   const state = useStoredProducts();
   const outbox = useOutbox();
-  // These rows carry El Obeid's stock: another branch's queued work is not theirs.
+  const { profile, isOwner } = useAuth();
+  // Apply only queued work of the branch whose stock these rows carry.
+  const stockBranch = isOwner ? 'elobeid' : profile?.branchId ?? 'elobeid';
   const data = useMemo(
-    () => applyPendingToProducts(state.data, outbox.filter((e) => (e.branchId ?? 'elobeid') === 'elobeid')),
-    [state.data, outbox],
+    () => applyPendingToProducts(state.data, outbox.filter((e) => (e.branchId ?? 'elobeid') === stockBranch)),
+    [state.data, outbox, stockBranch],
   );
   return { ...state, data };
 }
@@ -314,16 +318,22 @@ async function writeGallery(productId: string, input: ProductInput): Promise<Pro
   return list.map((g) => ({ id: g.id, hash: g.hash }));
 }
 
-function validate(input: ProductInput) {
+/**
+ * `intake`: another branch's staff, who record goods but never price them.
+ * `noSizes`: a product whose stock lives in inventory may have none in El Obeid.
+ */
+function validate(input: ProductInput, { intake = false, noSizes = false } = {}) {
   if (!input.name.trim()) throw new AppError('اسم المنتج مطلوب.');
-  if (input.sellPrice <= 0) throw new AppError('سعر البيع يجب أن يكون أكبر من صفر.');
-  if (input.costPrice < 0) throw new AppError('سعر التكلفة غير صحيح.');
-  if (input.sellPrice < input.costPrice)
-    throw new AppError('سعر البيع أقل من التكلفة — تأكد من الأسعار.');
-  if (input.compareAtPrice && input.compareAtPrice <= input.sellPrice)
-    throw new AppError('السعر قبل الخصم لازم يكون أكبر من سعر البيع — أو خلّيه فاضي.');
+  if (!intake) {
+    if (input.sellPrice <= 0) throw new AppError('سعر البيع يجب أن يكون أكبر من صفر.');
+    if (input.costPrice < 0) throw new AppError('سعر التكلفة غير صحيح.');
+    if (input.sellPrice < input.costPrice)
+      throw new AppError('سعر البيع أقل من التكلفة — تأكد من الأسعار.');
+    if (input.compareAtPrice && input.compareAtPrice <= input.sellPrice)
+      throw new AppError('السعر قبل الخصم لازم يكون أكبر من سعر البيع — أو خلّيه فاضي.');
+  }
   const cleaned = input.sizes.filter((s) => s.size.trim());
-  if (cleaned.length === 0) throw new AppError('أضف مقاساً واحداً على الأقل.');
+  if (cleaned.length === 0 && !noSizes) throw new AppError('أضف مقاساً واحداً على الأقل.');
   const seen = new Set<string>();
   for (const s of cleaned) {
     const key = s.size.trim();
@@ -408,7 +418,10 @@ export async function createProduct(
   image: File | null,
   actor: { uid: string; name: string; branchId?: string },
 ): Promise<{ id: string; warning: string | null }> {
-  validate(input);
+  const intake = (actor.branchId ?? 'elobeid') !== 'elobeid';
+  // Another branch records what arrived; only the owner sets cost and price.
+  if (intake) input = { ...input, costPrice: 0, sellPrice: 0, compareAtPrice: 0 };
+  validate(input, { intake });
   const payload = {
     name: input.name.trim(),
     category: input.category,
@@ -467,7 +480,7 @@ export async function createProduct(
     // Product identity and cost are central; opening quantities belong only to
     // the branch whose employee created the product. Never seed products.sizes
     // with a non-El Obeid branch's stock.
-    batch.set(ref, { ...payload, sizes: [], gallery });
+    batch.set(ref, { ...payload, sizes: [], stockMoved: true, intakeBranch: branchId, gallery });
     batch.set(doc(db(), COL.inventory, `${branchId}__${ref.id}`), {
       branchId, productId: ref.id, sizes: payload.sizes, reservedBySize: {},
       appliedOps: [], updatedAt: serverTimestamp(),
@@ -496,8 +509,10 @@ export async function updateProduct(
   /** True when the user cleared an existing picture without choosing a new one. */
   removeExistingImage: boolean,
   actor: { uid: string; name: string; branchId?: string },
+  /** True once stock lives in inventory: the product may then have none in El Obeid. */
+  stockMoved = false,
 ): Promise<{ warning: string | null }> {
-  validate(input);
+  validate(input, { intake: (actor.branchId ?? 'elobeid') !== 'elobeid', noSizes: stockMoved });
   const ref = doc(db(), COL.products, id);
   const canEditCentralPrice = (actor.branchId ?? 'elobeid') === 'elobeid';
   const patch: Record<string, unknown> = {

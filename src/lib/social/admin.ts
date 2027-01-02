@@ -100,6 +100,7 @@ function toPost(fields: Fields): SocialPost | null {
     questionIndex: Number(fields.questionIndex?.integerValue ?? -1),
     hashtagIndex: Number(fields.hashtagIndex?.integerValue ?? -1),
     family: fields.family?.stringValue ?? '',
+    branchId: fields.branchId?.stringValue ?? 'elobeid',
     postedAtMs,
   };
 }
@@ -215,6 +216,7 @@ export async function recordPost(post: Omit<SocialPost, 'postedAtMs'>): Promise<
         questionIndex: { integerValue: String(post.questionIndex) },
         hashtagIndex: { integerValue: String(post.hashtagIndex) },
         family: { stringValue: post.family },
+        branchId: { stringValue: post.branchId ?? 'elobeid' },
         postedAt: { timestampValue: new Date().toISOString() },
       },
     }),
@@ -276,8 +278,9 @@ async function runTransactionOnce<T>(paths: string[], build: (docs: Map<string, 
     if (!committed) await authed(':rollback', { method: 'POST', body: JSON.stringify({ transaction }) }).catch(() => undefined);
   }
 }
-export async function queryAdminDocuments(collection: string, field: string, op: 'LESS_THAN_OR_EQUAL' | 'EQUAL', value: string | number, limit = 100): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
-  const encoded = typeof value === 'number' ? { integerValue: String(value) } : { stringValue: value };
+export async function queryAdminDocuments(collection: string, field: string, op: 'LESS_THAN_OR_EQUAL' | 'EQUAL', value: string | number | boolean, limit = 100): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  const encoded = typeof value === 'number' ? { integerValue: String(value) }
+    : typeof value === 'boolean' ? { booleanValue: value } : { stringValue: value };
   const res = await authed(':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op, value: encoded } }, limit } }) });
   if (!res.ok) throw new Error(`${collection} query failed: ${res.status}`);
   const rows = await res.json() as Array<{ document?: { name: string; fields?: Record<string, FirestoreValue> } }>;
