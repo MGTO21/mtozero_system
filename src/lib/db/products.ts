@@ -233,10 +233,12 @@ function useStoredProducts() {
 export function useProducts() {
   const state = useStoredProducts();
   const outbox = useOutbox();
-  // These rows carry El Obeid's stock: another branch's queued work is not theirs.
+  const { profile, isOwner } = useAuth();
+  // Apply only queued work of the branch whose stock these rows carry.
+  const stockBranch = isOwner ? 'elobeid' : profile?.branchId ?? 'elobeid';
   const data = useMemo(
-    () => applyPendingToProducts(state.data, outbox.filter((e) => (e.branchId ?? 'elobeid') === 'elobeid')),
-    [state.data, outbox],
+    () => applyPendingToProducts(state.data, outbox.filter((e) => (e.branchId ?? 'elobeid') === stockBranch)),
+    [state.data, outbox, stockBranch],
   );
   return { ...state, data };
 }

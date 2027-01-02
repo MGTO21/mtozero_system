@@ -317,3 +317,18 @@ After each task, report:
 - whether the change is code-only, emulator-verified, or production-deployed.
 
 **Definition of done:** El Obeid remains correct and uninterrupted; Omdurman can operate independently; branch authorization is enforced by Firestore Rules; customer/debt/referral, inventory, transfers, storefront reservations and offline replay are branch-safe; owner reporting reconciles; backups are verified; and production rollout is explicitly approved.
+
+## 11. Progress after this snapshot (2027-01-02)
+
+Code-only and emulator-verified; nothing is deployed.
+
+- Done: branch intake of new products (no cost/price) with owner pricing; per-branch
+  social feed (`?branch=omdurman`); referral code index and no cross-branch customer
+  listing; same-branch referral rewards accepted by rules; catalogue published only by
+  El Obeid/owner devices; cheaper, CDN-cached branch catalogue; `scripts/emulator/daily.test.ts`.
+- Open: manual UI pass in a browser; `dashboard`/`reports` branch view for owner and
+  Omdurman staff stock figures; shipment/stocktake screens not re-reviewed; the
+  independent review was only partly done.
+- Rollout (owner approval required, in order): backup (`/backup`) → all devices synced →
+  merge → publish rules and indexes → `/inventory-migration` → «تجهيز بطاقات العملاء»
+  (also fills `referralCodes`) → point Make.com at `?branch=omdurman` for the second post.

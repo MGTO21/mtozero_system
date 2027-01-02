@@ -578,7 +578,8 @@ service cloud.firestore {
     // product record, carrying no cost, supplier or quantities — safe to show.
     match /catalog/{productId} {
       allow read: if true;
-      allow write: if member();
+      // Built from El Obeid's stock; see useCatalogPublisher.
+      allow write: if member() && (isOwner() || myBranch() == 'elobeid');
     }
     match /catalogThumbs/{productId} {
       allow read: if true;

@@ -305,3 +305,11 @@ test('branch staff cannot search other branches customers, but a referral code s
   await assertSucceeds(getDoc(doc(db, 'referrals/new-sale')));
   await assertFails(setDoc(doc(db, 'referralCodes/STOLEN'), { customerId: 'central', branchId: 'elobeid' }));
 });
+
+test('only El Obeid and the owner publish the public catalogue', async () => {
+  await seed({
+    'users/omd': { uid: 'omd', name: 'omd', role: 'employee', isActive: true, branchId: 'omdurman' },
+  });
+  await assertFails(setDoc(doc(env.authenticatedContext('omd').firestore(), 'catalog/shoe'), { listed: false }));
+  await assertSucceeds(setDoc(doc(env.authenticatedContext('staff').firestore(), 'catalog/shoe'), { listed: true }));
+});
